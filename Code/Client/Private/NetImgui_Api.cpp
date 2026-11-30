@@ -3,6 +3,7 @@
 
 #if NETIMGUI_ENABLED
 #include <algorithm>
+#include <chrono>
 #include <thread>
 #include "NetImgui_Client.h"
 #include "NetImgui_Network.h"
@@ -15,6 +16,23 @@ namespace NetImgui {
 static Client::ClientInfo* gpClientInfo = nullptr;
 
 bool ProcessInputData(Client::ClientInfo& client);
+
+static constexpr std::chrono::milliseconds kWaitSleepDuration(1);
+static constexpr std::chrono::seconds kWaitTimeoutDuration(5);
+
+// Wait for the communication threads to finish, without burning a core.
+// Returns false when the threads are still active after the timeout.
+static bool WaitForClientInactive(Client::ClientInfo& client)
+{
+	const std::chrono::steady_clock::time_point timeoutTime = std::chrono::steady_clock::now() + kWaitTimeoutDuration;
+	while( client.IsActive() ){
+		if( std::chrono::steady_clock::now() >= timeoutTime ){
+			return false;
+		}
+		std::this_thread::sleep_for(kWaitSleepDuration);
+	}
+	return true;
+}
 
 //=================================================================================================
 void DefaultStartCommunicationThread(void ComFunctPtr(void*), void* pClient)
@@ -43,9 +61,10 @@ bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serve
 
 	Client::ClientInfo& client	= *gpClientInfo;
 	Disconnect();
-	
-	while (client.IsActive()){
-		std::this_thread::yield();
+
+	// Abort when the previous connection refuses to terminate
+	if( !WaitForClientInactive(client) ){
+		return false;
 	}
 
 	client.ContextRestore();		// Restore context setting override, after a disconnect
@@ -77,9 +96,11 @@ bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr 
 	Client::ClientInfo& client = *gpClientInfo;
 	Disconnect();
 
-	while (client.IsActive())
-		std::this_thread::yield();
-	
+	// Abort when the previous connection refuses to terminate
+	if( !WaitForClientInactive(client) ){
+		return false;
+	}
+
 	client.ContextRestore();		// Restore context setting override, after a disconnect
 	client.ContextRemoveHooks();	// Remove hooks callback only when completly disconnected
 	
@@ -94,7 +115,6 @@ bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr 
 	if (client.mpSocketPending.load() != nullptr)
 	{				
 		client.ContextInitialize();
-		client.mSocketListenPort = serverPort;
 		client.mThreadFunction(Client::CommunicationsHost, &client);
 	}
 
@@ -107,35 +127,19 @@ void Disconnect(void)
 {
 	if (!gpClientInfo) return;
 	
-	// Attempt fake connection on local socket waiting for a Server connection,
-	// so the blocking operation can terminate and release the communication thread
 	Client::ClientInfo& client	= *gpClientInfo;
-	client.mbDisconnectPending	= true;
 	client.mbDisconnectListen	= true;
-	if( client.mpSocketListen.load() != nullptr && client.mSocketListenPort != 0 )
-	{
-		Network::SocketInfo* pFakeSocket	= Network::Connect("127.0.0.1", client.mSocketListenPort);
-		client.mSocketListenPort			= 0;
-		client.mbDisconnectPending			= true;
+	client.ConnectionTerminate();
 
-		if(pFakeSocket){
-			Network::Disconnect(pFakeSocket);
-		}
+	// Wait on 'listening'host' thread to terminate. 
+	// Listening sockets are non-blocking so the host thread can abort
+	
+	const std::chrono::steady_clock::time_point timeoutTime = std::chrono::steady_clock::now() + kWaitTimeoutDuration;
+	while( (client.mbComInitActive || client.IsActive()) && std::chrono::steady_clock::now() < timeoutTime ){
+		std::this_thread::sleep_for(kWaitSleepDuration);
 	}
-
-	// Wait for connection attempt to complete and fail
-	while( client.mbComInitActive || client.mbClientThreadActive ){
-		std::this_thread::yield();
-	}
-
-	// If fake connection to exit Listening failed, force disconnect socket directly
-	// even though it might potentially cause a race condition
-	Network::SocketInfo* pListenSocket =  client.mpSocketListen.exchange(nullptr);
-	if( pListenSocket ){
-		Network::Disconnect(pListenSocket);
-	}
-
-	Network::SocketInfo* pPendingSocket =  client.mpSocketPending.exchange(nullptr);
+	
+	Network::SocketInfo* pPendingSocket = client.mpSocketPending.exchange(nullptr);
 	if( pPendingSocket ){
 		Network::Disconnect(pPendingSocket);
 	}
@@ -512,8 +516,7 @@ void Shutdown()
 	if (!gpClientInfo) return;
 	
 	Disconnect();
-	while( gpClientInfo->IsActive() )
-		std::this_thread::yield();
+	WaitForClientInactive(*gpClientInfo);
 	Network::Shutdown();
 	
 	netImguiDeleteSafe(gpClientInfo);
@@ -823,7 +826,9 @@ bool ProcessInputData(Client::ClientInfo& client)
 		client.mPreviousInputState.mMouseWheelVertPrev	= pCmdInput->mMouseWheelVert;
 		client.mPreviousInputState.mMouseWheelHorizPrev	= pCmdInput->mMouseWheelHoriz;
 		client.mServerCompressionEnabled				= pCmdInput->mCompressionUse;
-		client.mServerCompressionSkip					|= pCmdInput->mCompressionSkip;
+		if( pCmdInput->mCompressionSkip ){
+			client.mServerCompressionSkip				= true; // std::atomic<bool> has no '|=' operator, keep the same 'sticky flag' behavior
+		}
 	}
 
 	if( hasNewInput ){

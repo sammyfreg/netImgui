@@ -9,6 +9,10 @@
 namespace NetImgui { namespace Internal { namespace Client 
 {
 
+// How long the communication thread idles when there is nothing to send or
+// receive. Only reached when both directions are quiet, so it never delays a transfer.
+constexpr unsigned int kComIdleSleepMs = 1;
+
 //=================================================================================================
 // SAVED IMGUI CONTEXT
 // Because we overwrite some Imgui context IO values, we save them before makign any change
@@ -152,14 +156,16 @@ void Communications_Incoming_Clipboard(ClientInfo& client)
 //=================================================================================================
 void Communications_Outgoing_Textures(ClientInfo& client)
 {
-	if( client.mTextureServerPending )
+	// Relaxed load: this is only a cheap 'is there anything queued' test, every
+	// actual access to the list is still done under mTextureServerLock below
+	if( client.mTextureServerPending.load(std::memory_order_relaxed) )
 	{
 		std::lock_guard<std::mutex> guard(client.mTextureServerLock);
-		if( client.mTextureServerPending )
+		CmdTexture* pPendingTexture = client.mTextureServerPending;
+		if( pPendingTexture )
 		{
 			// Get oldest texture command to sent to server
-			CmdTexture* pPendingTexture 	= client.mTextureServerPending;
-			client.mTextureServerPending	= client.mTextureServerPending->mpNext;
+			client.mTextureServerPending	= pPendingTexture->mpNext;
 			pPendingTexture->mpNext			= nullptr;
 			client.mPendingSend.pCommand	= pPendingTexture;
 			client.mPendingSend.bAutoFree	= false; // free handled by main update thread
@@ -235,8 +241,10 @@ void Communications_Outgoing_Clipboard(ClientInfo& client)
 
 //=================================================================================================
 // INCOMING COMMUNICATIONS
+// Returns true when some communication happened, letting the main loop know
+// whether it is safe to idle
 //=================================================================================================
-void Communications_Incoming(ClientInfo& client)
+bool Communications_Incoming(ClientInfo& client)
 {
 	if( Network::DataReceivePending(client.mpSocketComs) )
 	{
@@ -290,40 +298,40 @@ void Communications_Incoming(ClientInfo& client)
 
 			// Cleanup after read completion
 			if( client.mPendingRcv.IsError() ){
-				client.mbDisconnectPending = true;
+				client.ConnectionTerminate(); // Terminate this connection generation (see 'mConnectionEpoch')
 			}
 			if( client.mPendingRcv.bAutoFree ){
 				netImguiDeleteSafe(client.mPendingRcv.pCommand);
 			}
 			client.mPendingRcv = PendingCom();
 		}
+		return true; // Report activity to the main loop
 	}
-	// Prevent high CPU usage when waiting for new data
-	else
-	{
-		//std::this_thread::yield(); 
-		std::this_thread::sleep_for(std::chrono::microseconds(250));
-	}
+	return false;
 }
 
 //=================================================================================================
 // OUTGOING COMMUNICATIONS
+// Returns true when some communication happened, letting the main loop know
+// whether it is safe to idle
 //=================================================================================================
-void Communications_Outgoing(ClientInfo& client)
+bool Communications_Outgoing(ClientInfo& client)
 {
 	//---------------------------------------------------------------------------------------------
 	// Try finishing sending a pending command to Server
 	//---------------------------------------------------------------------------------------------
+	bool bComActivity = false; // Report activity to the main loop
 	if( client.mPendingSend.IsPending() )
 	{
 		Network::DataSend(client.mpSocketComs, client.mPendingSend);
-		
+		bComActivity = true;
+
 		// Free allocated memory for command
 		if( client.mPendingSend.IsDone() )
 		{
 			client.mPendingSend.pCommand->mSent = true;
 			if( client.mPendingSend.IsError() ){
-				client.mbDisconnectPending = true;
+				client.ConnectionTerminate(); // Terminate this connection generation (see 'mConnectionEpoch')
 			}
 			if( client.mPendingSend.bAutoFree ){
 				netImguiDeleteSafe(client.mPendingSend.pCommand);
@@ -357,6 +365,9 @@ void Communications_Outgoing(ClientInfo& client)
 			case CmdHeader::eCommands::Count: break;
 		}
 	}
+
+	// A command was just queued for sending, so there is more work to do right away
+	return bComActivity || client.mPendingSend.IsPending();
 }
 
 //=================================================================================================
@@ -368,23 +379,33 @@ bool Communications_Initialize(ClientInfo& client)
 	CmdVersion cmdVersionSend, cmdVersionRcv;
 	PendingCom PendingRcv, PendingSend;
 
-	client.mbDisconnectPending	= false;
 	client.mbComInitActive 		= true;
+	// Claim the current connection generation instead of clearing a shared disconnect flag,
+	// so a Disconnect() request issued from this point on is never swallowed by this attempt (see 'mConnectionEpoch')
+	uint32_t connectionEpoch = client.ConnectionStart();
 
 	//---------------------------------------------------------------------
 	// Handshake confirming connection validity
 	//---------------------------------------------------------------------	
 	PendingRcv.pCommand = reinterpret_cast<CmdPendingRead*>(&cmdVersionRcv);
-	while( !PendingRcv.IsDone() && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
+	// Sleep instead of busy-waiting, and abort the handshake when the Server goes silent
+	const std::chrono::steady_clock::time_point handshakeTimeoutTime = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	bool bHandshakeTimedOut = false;
+	while( !PendingRcv.IsDone() && !bHandshakeTimedOut && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
 	{
-		while( !client.mbDisconnectPending && !Network::DataReceivePending(client.mpSocketPending) ){
-			std::this_thread::yield(); // Idle until we receive the remote data
+		while( !client.ConnectionIsTerminated(connectionEpoch) && !bHandshakeTimedOut && !Network::DataReceivePending(client.mpSocketPending) ){
+			std::this_thread::sleep_for(std::chrono::microseconds(250)); // Idle until we receive the remote data
+			bHandshakeTimedOut = std::chrono::steady_clock::now() >= handshakeTimeoutTime;
 		}
-		Network::DataReceive(client.mpSocketPending, PendingRcv);
+		if( !bHandshakeTimedOut ){
+			Network::DataReceive(client.mpSocketPending, PendingRcv);
+		}
 	}
 
 	bool bForceConnect	= client.mServerForceConnectEnabled && (cmdVersionRcv.mFlags & static_cast<uint8_t>(CmdVersion::eFlags::ConnectForce)) != 0;
 	bool bCanConnect 	= !PendingRcv.IsError() && 
+						  !bHandshakeTimedOut && // Never validate a handshake we gave up waiting on
+						  !client.ConnectionIsTerminated(connectionEpoch) && // A disconnect was requested while we were handshaking
 						  cmdVersionRcv.mType		== cmdVersionSend.mType && 
 						  cmdVersionRcv.mVersion	== cmdVersionSend.mVersion &&
 						  cmdVersionRcv.mWCharSize	== cmdVersionSend.mWCharSize &&
@@ -409,10 +430,13 @@ bool Communications_Initialize(ClientInfo& client)
 		// If we detect an active connection with Server and 'ForceConnect was requested, close it first
 		if( client.IsConnected() )
 		{
-			client.mbDisconnectPending = true;
-			while( client.IsConnected() ){
-				std::this_thread::yield();
+			client.ConnectionTerminate(); // Terminate the previous connection generation (see 'mConnectionEpoch')
+			// Sleep instead of busy-waiting on the communication thread noticing the disconnect
+			const std::chrono::steady_clock::time_point disconnectTimeoutTime = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+			while( client.IsConnected() && std::chrono::steady_clock::now() < disconnectTimeoutTime ){
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			}
+			connectionEpoch = client.ConnectionStart(); // This attempt now owns the new connection generation
 		}
 
 		client.mpSocketComs					= pNewComSocket;					// Take ownerhip of socket
@@ -442,20 +466,28 @@ void Communications_Loop(void* pClientVoid)
 {
 	IM_ASSERT(pClientVoid != nullptr);
 	ClientInfo* pClient				= reinterpret_cast<ClientInfo*>(pClientVoid);
-	pClient->mbDisconnectPending	= false;
+	// Run until the connection generation we were started for is terminated,
+	// instead of clearing a shared flag that could swallow a pending Disconnect() request (see 'mConnectionEpoch')
+	const uint32_t connectionEpoch	= pClient->mConnectionEpochActive.load();
 	pClient->mbClientThreadActive 	= true;
-	
-	while( !pClient->mbDisconnectPending )
+
+	while( !pClient->ConnectionIsTerminated(connectionEpoch) )
 	{
-		Communications_Outgoing(*pClient);
-		Communications_Incoming(*pClient);
+		const bool bOutgoingActivity = Communications_Outgoing(*pClient);
+		const bool bIncomingActivity = Communications_Incoming(*pClient);
+
+		// Prevent high CPU usage when nothing is left to send or receive.
+		// Only reached when both directions are idle, so it never delays a transfer.
+		if( !bOutgoingActivity && !bIncomingActivity )
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(kComIdleSleepMs));
+		}
 	}
 
 	Network::SocketInfo* pSocket = pClient->mpSocketComs.exchange(nullptr);
 	if (pSocket){
 		NetImgui::Internal::Network::Disconnect(pSocket);
 	}
-	pClient->mbDisconnectPending	= false;
 	pClient->mbClientThreadActive 	= false;
 }
 
@@ -481,7 +513,6 @@ void CommunicationsHost(void* pClientVoid)
 	ClientInfo* pClient				= reinterpret_cast<ClientInfo*>(pClientVoid);
 	pClient->mbListenThreadActive	= true;
 	pClient->mbDisconnectListen		= false;
-	pClient->mbDisconnectPending	= false;
 	pClient->mpSocketListen			= pClient->mpSocketPending.exchange(nullptr);
 	
 	while( pClient->mpSocketListen.load() != nullptr && !pClient->mbDisconnectListen )
@@ -764,7 +795,7 @@ void ClientInfo::ManagedTextureUpdate(bool bResendAll)
 			{
 				// @sammyfreg todo 	UserID and mClientTextureIDNext used for dear imgui managed's textures
 				//					could potentially collide when generating ClientTextureID. Needs something more robust.
-				TexData->UniqueID 			= ++mClientTextureIDNext;
+				TexData->UniqueID 			= (int)++mClientTextureIDNext;
 				ClientTextureID clientTexID = ConvertToClientTexID(ClientTextureRef);
 				CmdTexture* pCmdTexture	= TextureCmdAllocate(clientTexID, w, h, TexFormat, dataSize);
 				if( pCmdTexture )
@@ -941,7 +972,9 @@ void ClientInfo::TextureCmdServerAdd(CmdTexture& cmdTexture)
 		// Find last added entry and remove all unprocessed texture commands with same id
 		// (only need latest create/destroy action but can have multiple update queued)
 		std::lock_guard<std::mutex> guard(mTextureServerLock);
-		CmdTexture** ppTexNextPtr = &mTextureServerPending;
+		// List walked through a local head, then published back to the atomic member
+		CmdTexture* pPendingHead  = mTextureServerPending;
+		CmdTexture** ppTexNextPtr = &pPendingHead;
 		while( (*ppTexNextPtr) != nullptr )
 		{
 			if(	cmdTexture.mStatus != CmdTexture::eType::Update &&
@@ -962,6 +995,7 @@ void ClientInfo::TextureCmdServerAdd(CmdTexture& cmdTexture)
 		cmdTexture.mSent	= false;
 		cmdTexture.mpNext 	= nullptr;
 		*ppTexNextPtr		= &cmdTexture;
+		mTextureServerPending = pPendingHead; // Publish the updated list head
 	}
 }
 

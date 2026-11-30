@@ -23,4 +23,22 @@ bool ClientInfo::IsContextOverriden()const
 	return mSavedContextValues.mSavedContext;
 }
 
+// Connection identity (see 'mConnectionEpoch' in NetImgui_Client.h)
+inline uint32_t ClientInfo::ConnectionTerminate()
+{
+	return mConnectionEpoch.fetch_add(1) + 1;
+}
+
+inline uint32_t ClientInfo::ConnectionStart()
+{
+	const uint32_t epoch	= mConnectionEpoch.load();
+	mConnectionEpochActive	= epoch;
+	return epoch;
+}
+
+inline bool ClientInfo::ConnectionIsTerminated(uint32_t epoch)const
+{
+	return mConnectionEpoch.load() != epoch;
+}
+
 }}} // namespace NetImgui::Internal::Client

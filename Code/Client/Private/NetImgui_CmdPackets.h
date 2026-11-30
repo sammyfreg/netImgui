@@ -47,6 +47,7 @@ struct alignas(8) CmdVersion : public CmdHeader
 		ManagedTextures		= 18, 	// Adding support for Dear Imgui Managed Textures (introduced in 1.92))
 		VertexFloat			= 19,	// Increased Vertex from UNorm16 bit to float for added precision on large screen/graphing tools
 		VertexColorFmt		= 20, 	// Added support for color format specifier
+		AlignUpdate			= 21, 	// Slight 32bit compile alignement fixes
 		// Insert new version here
 
 		//--------------------------------
@@ -206,6 +207,7 @@ struct alignas(8) CmdInput : public CmdHeader
 	bool							mCompressionUse					= false;	// Server would like client to compress the communication data
 	bool							mCompressionSkip				= false;	// Server forcing next client's frame data to be uncompressed
 	float							mFontDPIScaling					= 1.f;		// Font scaling request by Server accounting for monitor DPI
+	uint8_t							mPadding2[4]					= {};
 	float 							mDesiredFps						= 30.f;		// Requested redraw speed
 	uint64_t						mMouseDownMask					= 0;
 	uint64_t						mInputDownMask[(ImGuiKey_COUNT+63)/64]={};
@@ -227,7 +229,10 @@ struct alignas(8) CmdTexture : public CmdHeader
 	uint16_t 						mOffsetX			= 0;							// Used by partial update
 	uint16_t 						mOffsetY			= 0;							// Used by partial update
 	uint8_t							PADDING[4]			= {};
-	alignas(8) CmdTexture*			mpNext				= nullptr;						// Used for single linked list of pending textures (alignas needed to keep class size the same between win32/x64)
+union {
+	CmdTexture*						mpNext				= nullptr;						// Used for single linked list of pending textures
+	uint64_t						mpNextPadding;										// Union with a uint64_t so the entry always occupies 8 bytes, keeping the class layout/size
+	};
 	OffsetPointer<uint8_t>			mpTextureData;
 };
 
@@ -264,7 +269,7 @@ struct alignas(8) CmdBackground : public CmdHeader
 struct alignas(8) CmdClipboard : public CmdHeader
 {
 	CmdClipboard() : CmdHeader(CmdHeader::eCommands::Clipboard, sizeof(CmdClipboard)){}
-	size_t							mByteSize			= 0;
+	uint64_t						mByteSize			= 0;
 	OffsetPointer<char>				mContentUTF8;
 	inline void						ToPointers();
 	inline void						ToOffsets();
@@ -276,10 +281,11 @@ struct alignas(8) CmdClipboard : public CmdHeader
 //=============================================================================
 struct PendingCom
 {
+	CmdHeader* pCommand	= nullptr;	// Where to store incoming data or read to send data
 	size_t SizeCurrent	= 0;		// Amount of data sent or received so far
 	bool bAutoFree		= false;	// Need to free data buffer at the end of processing
 	bool bError			= false;	// If an error occurs during coms
-	CmdHeader* pCommand	= nullptr;	// Where to store incoming data or read to send data
+	uint8_t padding[6]	= {};
 	inline bool IsError()const{ return bError; }
 	inline bool IsDone()const { return IsError() || (pCommand && pCommand->mSize == SizeCurrent); }
 	inline bool IsReady()const{ return !IsError() && pCommand == nullptr; }	

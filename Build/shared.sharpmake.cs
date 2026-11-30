@@ -405,6 +405,7 @@ namespace NetImgui
 				conf.AdditionalCompilerOptions.Add("-Wno-unused-variable");
 				conf.AdditionalCompilerOptions.Add("-Wno-unused-but-set-variable");
 				conf.AdditionalCompilerOptions.Add("-Wno-nontrivial-memcall");
+				conf.AdditionalCompilerOptions.Add("-Wno-uninitialized-const-pointer");
 			}
 		}
 		string mImguiFullPath;

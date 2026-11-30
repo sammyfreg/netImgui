@@ -174,14 +174,7 @@ SocketInfo* ListenStart(uint32_t ListenPort)
         if (bind(ListenSocket, addrInfo->ai_addr, addrInfo->ai_addrlen) != -1 &&
             listen(ListenSocket, SOMAXCONN) != -1) // Use SOMAXCONN for backlog
         {
-            // Keep listening socket blocking for accept() simplicity,
-            // the *accepted* socket will be non-blocking via SocketInfo ctor
-             int flags = fcntl(ListenSocket, F_GETFL, 0);
-             fcntl(ListenSocket, F_SETFL, flags & (~O_NONBLOCK)); // Ensure blocking
-
             freeaddrinfo(addrInfo);
-            // Note: We create SocketInfo wrapper here just for consistency,
-            // but it doesn't set options on the *listening* socket.
             return netImguiNew<SocketInfo>(ListenSocket);
         }
         close(ListenSocket);
@@ -192,7 +185,7 @@ SocketInfo* ListenStart(uint32_t ListenPort)
 }
 
 //=================================================================================================
-// Accept a new connection (blocking call on ListenSocket)
+// Accept a new connection when one is pending
 //=================================================================================================
 SocketInfo* ListenConnect(SocketInfo* pListenSocket)
 {
@@ -200,7 +193,6 @@ SocketInfo* ListenConnect(SocketInfo* pListenSocket)
     {
         sockaddr_storage ClientAddress;
         socklen_t Size = sizeof(ClientAddress);
-        // ListenSocket should be blocking (set in ListenStart)
         int ServerSocket = accept(pListenSocket->mSocket, (sockaddr*)&ClientAddress, &Size);
         if (ServerSocket != -1)
         {
