@@ -279,6 +279,16 @@ NETIMGUI_API	void				SetCompressionMode(eCompressionMode eMode);
 NETIMGUI_API	eCompressionMode	GetCompressionMode();
 
 //=================================================================================================
+// Change the client name displayed by the NetImguiServer, also while connected
+//=================================================================================================
+NETIMGUI_API	void				SetClientName(const char* clientName);
+
+//=================================================================================================
+// Name of the connected NetImguiServer (its user and host name), empty when not connected
+//=================================================================================================
+NETIMGUI_API	const char*			GetServerName(void);
+
+//=================================================================================================
 // Helper functions
 //=================================================================================================
 NETIMGUI_API	uint8_t				GetTexture_BitsPerPixel	(eTexFormat eFormat);

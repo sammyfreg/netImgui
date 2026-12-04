@@ -84,6 +84,8 @@ namespace NetImguiServer { namespace App
 	bool	HAL_GetSocketInfo(NetImgui::Internal::Network::SocketInfo* pClientSocket, char* pOutHostname, size_t HostNameLen, int& outPort);
 	// Provide the current user setting folder (used to save the shared config file)
 	const char* HAL_GetUserSettingFolder();
+	// Provide the name identifying this server to the clients (user and host name when available)
+	const char* HAL_GetServerName();
 	// Return true when new content should be retrieved from Clipboard (avoid constantly reading/converting content)
 	bool	HAL_GetClipboardUpdated();
 	// Receive a ImDrawData drawlist and render it to backbuffer

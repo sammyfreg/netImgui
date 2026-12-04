@@ -79,6 +79,16 @@ void Communications_Incoming_CmdClipboard(RemoteClient::Client& Client)
 }
 
 //=================================================================================================
+// (IN) COMMAND CLIENT NAME
+//=================================================================================================
+void Communications_Incoming_CmdClientName(RemoteClient::Client& Client)
+{
+	auto pCmdClientName				= reinterpret_cast<NetImgui::Internal::CmdClientName*>(Client.mPendingRcv.pCommand);
+	Client.mPendingRcv.bAutoFree 	= false; // Taking ownership of the data
+	Client.mPendingClientNameIn.Assign(pCmdClientName);
+}
+
+//=================================================================================================
 // Receive every commands sent by remote client and process them
 //=================================================================================================
 void Communications_Incoming(RemoteClient::Client& Client)
@@ -128,6 +138,7 @@ void Communications_Incoming(RemoteClient::Client& Client)
 					case NetImgui::Internal::CmdHeader::eCommands::Background: 	Communications_Incoming_CmdBackground(Client);	break;
 					case NetImgui::Internal::CmdHeader::eCommands::DrawFrame:	Communications_Incoming_CmdDrawFrame(Client);	break;
 					case NetImgui::Internal::CmdHeader::eCommands::Clipboard:	Communications_Incoming_CmdClipboard(Client);	break;
+					case NetImgui::Internal::CmdHeader::eCommands::ClientName:	Communications_Incoming_CmdClientName(Client);	break;
 						// Commands not received in main loop, by Server
 					case NetImgui::Internal::CmdHeader::eCommands::Version:
 					case NetImgui::Internal::CmdHeader::eCommands::Input:
@@ -257,7 +268,7 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 	//---------------------------------------------------------------------
 	// Handshake confirming connection validity
 	//---------------------------------------------------------------------
-	NetImgui::Internal::StringCopy(cmdVersionSend.mClientName, "Server");
+	NetImgui::Internal::StringCopy(cmdVersionSend.mClientName, NetImguiServer::App::HAL_GetServerName());
 	const bool ConnectExclusive	= NetImguiServer::Config::Client::GetProperty_BlockTakeover(pClient->mClientConfigID);
 	cmdVersionSend.mFlags 		|= ConnectExclusive ? static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::ConnectExclusive) : 0;
 	cmdVersionSend.mFlags 		|= ConnectForce ? static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::ConnectForce) : 0;
@@ -313,17 +324,9 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 				pClient->mRGBA32_A_Shift	= cmdVersionRcv.mRGBA32_A_Shift;
 				pClient->mRGBA32_A_Mask		= cmdVersionRcv.mRGBA32_A_Mask;
 			}
-			NetImgui::Internal::StringCopy(pClient->mInfoName,				cmdVersionRcv.mClientName);
 			NetImgui::Internal::StringCopy(pClient->mInfoImguiVerName,		cmdVersionRcv.mImguiVerName);
 			NetImgui::Internal::StringCopy(pClient->mInfoNetImguiVerName,	cmdVersionRcv.mNetImguiVerName);
-
-			NetImguiServer::Config::Client clientConfig;
-			if( NetImguiServer::Config::Client::GetConfigByID(pClient->mClientConfigID, clientConfig) ){
-				NetImgui::Internal::StringFormat(pClient->mWindowID, "%s (%s)##%i", pClient->mInfoName, clientConfig.mClientName, static_cast<int>(pClient->mClientIndex)); // Using ClientIndex as a window unique ID
-			}
-			else{
-				NetImgui::Internal::StringFormat(pClient->mWindowID, "%s##%i", pClient->mInfoName, static_cast<int>(pClient->mClientIndex)); // Using ClientIndex as a window unique ID
-			}
+			pClient->SetName(cmdVersionRcv.mClientName);
 			return true;
 		}
 	}

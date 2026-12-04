@@ -203,6 +203,25 @@ const char* HAL_GetUserSettingFolder()
 }
 
 //=================================================================================================
+// HAL GET SERVER NAME
+// Name sent to the clients on connection, letting them know which user and computer they are on
+//=================================================================================================
+const char* HAL_GetServerName()
+{
+	static char sServerName[64]={};
+	if(sServerName[0] == 0)
+	{
+		char userName[32]	= {};
+		char hostName[32]	= {};
+		DWORD hostNameSize	= sizeof(hostName);
+		GetEnvironmentVariableA("USERNAME", userName, sizeof(userName));
+		GetComputerNameA(hostName, &hostNameSize);
+		sprintf_s(sServerName, "%s@%s", userName, hostName);
+	}
+	return sServerName;
+}
+
+//=================================================================================================
 // HAL GET CLIPBOARD UPDATED
 // Detect when clipboard had a content change and we should refetch it on the Server and
 // forward it to the Clients

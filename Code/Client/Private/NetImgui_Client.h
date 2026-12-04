@@ -92,6 +92,7 @@ struct ClientInfo
 	std::atomic_bool					mbDisconnectListen;						// Terminate waiting connection from Server
 	uint32_t							mSocketListenPort			= 0;		// Socket Port number used to wait for communication request from server
 	char								mName[64]					= {};
+	char								mServerName[64]				= {};		// Name sent by the connected Server (its user and host name)
 	uint64_t							mFrameIndex					= 0;		// Incremented every time we send a DrawFrame Command
 	std::mutex							mTextureServerLock;						// Lock to prevent thread contention on the list of texure cmd waiting to be sent to the NetImgui Server
 	CmdTexture*							mTextureServerPending		= nullptr;	// List of texture commands waiting to be send to Sever (single linked list with oldest item at the head)
@@ -101,6 +102,7 @@ struct ClientInfo
 	ExchangePtr<CmdInput>				mPendingInputIn;
 	ExchangePtr<CmdClipboard>			mPendingClipboardIn;					// Clipboard content received from Server and waiting to be taken by client
 	ExchangePtr<CmdClipboard>			mPendingClipboardOut;					// Clipboard content copied on Client and waiting to be sent to Server
+	ExchangePtr<CmdClientName>			mPendingClientNameOut;					// Client name changed while connected and waiting to be sent to Server
 	ImGuiContext*						mpContext					= nullptr;	// Context that the remote drawing should use (the one active when connection request happened)
 	PendingCom 							mPendingRcv;							// Data being currently received from Server
 	PendingCom 							mPendingSend;							// Data being currently sent to Server

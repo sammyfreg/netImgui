@@ -221,6 +221,7 @@ void Client::Uninitialize()
 
 	mPendingImguiDrawDataIn.Free();
 	mPendingBackgroundIn.Free();
+	mPendingClientNameIn.Free();
 	mPendingInputOut.Free();
 	mPendingClipboardOut.Free();
 
@@ -245,6 +246,19 @@ void Client::Uninitialize()
 void Client::Release()
 {
 	mbIsReleased = true;
+}
+
+// Window ID only depends on ClientIndex ('###'), so a name change keeps the window docked and open
+void Client::SetName(const char* name)
+{
+	NetImgui::Internal::StringCopy(mInfoName, name);
+	NetImguiServer::Config::Client clientConfig;
+	if( NetImguiServer::Config::Client::GetConfigByID(mClientConfigID, clientConfig) ){
+		NetImgui::Internal::StringFormat(mWindowID, "%s (%s)###%i", mInfoName, clientConfig.mClientName, static_cast<int>(mClientIndex));
+	}
+	else{
+		NetImgui::Internal::StringFormat(mWindowID, "%s###%i", mInfoName, static_cast<int>(mClientIndex));
+	}
 }
 
 bool Client::Startup(uint32_t clientCountMax)

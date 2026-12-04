@@ -9,7 +9,7 @@ namespace NetImgui { namespace Internal
 //Note: If updating any of these commands data structure, increase 'CmdVersion::eVersion'
 struct alignas(8) CmdHeader
 {
-	enum class eCommands : uint8_t { Version, Texture, Input, DrawFrame, Background, Clipboard, Count };
+	enum class eCommands : uint8_t { Version, Texture, Input, DrawFrame, Background, Clipboard, ClientName, Count };
 				CmdHeader(eCommands CmdType, uint16_t Size) : mSize(Size), mType(CmdType){}
 	uint32_t	mSize		= 0;
 	eCommands	mType		= eCommands::Count;
@@ -47,6 +47,7 @@ struct alignas(8) CmdVersion : public CmdHeader
 		ManagedTextures		= 18, 	// Adding support for Dear Imgui Managed Textures (introduced in 1.92))
 		VertexFloat			= 19,	// Increased Vertex from UNorm16 bit to float for added precision on large screen/graphing tools
 		VertexColorFmt		= 20, 	// Added support for color format specifier
+		ClientRename		= 21,	// Client can change its name while connected, and Server sends its user and host name in 'CmdVersion'
 		// Insert new version here
 
 		//--------------------------------
@@ -269,6 +270,12 @@ struct alignas(8) CmdClipboard : public CmdHeader
 	inline void						ToPointers();
 	inline void						ToOffsets();
 	inline static CmdClipboard*		Create(const char* clipboard);
+};
+
+struct alignas(8) CmdClientName : public CmdHeader
+{
+	CmdClientName() : CmdHeader(CmdHeader::eCommands::ClientName, sizeof(CmdClientName)){}
+	char							mClientName[64]		= {};
 };
 
 //=============================================================================

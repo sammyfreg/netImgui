@@ -539,6 +539,12 @@ void DrawImguiContent_Clients()
 		RemoteClient::Client& client = RemoteClient::Client::Get(i);
 		if( client.mbIsConnected )
 		{
+			NetImgui::Internal::CmdClientName* pClientName = client.mPendingClientNameIn.Release();
+			if( pClientName ){
+				client.SetName(pClientName->mClientName);
+				netImguiDeleteSafe(pClientName);
+			}
+
 			ImGui::PushID(i);
 			ImGui::SetNextWindowBgAlpha(1.0);
 			ImGui::SetNextWindowDockID(gMainDockID, ImGuiCond_Once);

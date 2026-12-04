@@ -33,6 +33,7 @@ struct Client
 	using ExchPtrInput		= NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdInput>;
 	using ExchPtrClipboard	= NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdClipboard>;
 	using ExchPtrBackground = NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdBackground>;
+	using ExchPtrClientName = NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdClientName>;
 	using ExchPtrImguiDraw	= NetImgui::Internal::ExchangePtr<NetImguiImDrawData>;
 	using TextureTable		= std::unordered_map<uint64_t, App::ServerTexture*>;
 	struct TexUpdateInfo
@@ -59,6 +60,7 @@ struct Client
 	void										Uninitialize();
 	void										Release();
 	bool										IsValid()const;
+	void										SetName(const char* name);	// Update the displayed name, keeping the same window
 												
 	void										ReceiveTexture(NetImgui::Internal::CmdTexture*);
 	void										ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame*);
@@ -97,6 +99,7 @@ struct Client
 	TextureTable								mTextureTable;						//!< Table matching client TextureUserID to textures allocated on Server for it
 	ExchPtrImguiDraw							mPendingImguiDrawDataIn;			//!< Pending received Imgui DrawData, waiting to be taken ownership of
 	ExchPtrBackground							mPendingBackgroundIn;				//!< Background settings received and waiting to update client setting
+	ExchPtrClientName							mPendingClientNameIn;				//!< Client name received and waiting to update the displayed name
 	ExchPtrClipboard							mPendingClipboardIn;				//!< Clipboard received from Client and waiting to be processed on Server
 	ExchPtrInput								mPendingInputOut;					//!< Input command waiting to be sent out to client
 	ExchPtrClipboard							mPendingClipboardOut;				//!< Clipboard command waiting to be sent out to client

@@ -234,6 +234,19 @@ void Communications_Outgoing_Clipboard(ClientInfo& client)
 }
 
 //=================================================================================================
+// OUTCOM: Client Name
+// Send the client name changed while connected to Server
+//=================================================================================================
+void Communications_Outgoing_ClientName(ClientInfo& client)
+{
+	CmdClientName* pPendingClientName = client.mPendingClientNameOut.Release();
+	if( pPendingClientName ){
+		client.mPendingSend.pCommand	= pPendingClientName;
+		client.mPendingSend.bAutoFree	= true;
+	}
+}
+
+//=================================================================================================
 // INCOMING COMMUNICATIONS
 //=================================================================================================
 void Communications_Incoming(ClientInfo& client)
@@ -284,6 +297,7 @@ void Communications_Incoming(ClientInfo& client)
 					case CmdHeader::eCommands::Texture:
 					case CmdHeader::eCommands::DrawFrame:
 					case CmdHeader::eCommands::Background:
+					case CmdHeader::eCommands::ClientName:
 					case CmdHeader::eCommands::Count: break;
 				}
 			}
@@ -338,7 +352,7 @@ void Communications_Outgoing(ClientInfo& client)
 	//---------------------------------------------------------------------------------------------
 	constexpr CmdHeader::eCommands kCommandsOrder[] = {
 		CmdHeader::eCommands::Texture, CmdHeader::eCommands::Background, 
-		CmdHeader::eCommands::Clipboard, CmdHeader::eCommands::DrawFrame};
+		CmdHeader::eCommands::Clipboard, CmdHeader::eCommands::ClientName, CmdHeader::eCommands::DrawFrame};
 	constexpr uint32_t kCommandCounts = IM_ARRAYSIZE(kCommandsOrder);
 	
 	uint32_t Index(0);
@@ -350,6 +364,7 @@ void Communications_Outgoing(ClientInfo& client)
 			case CmdHeader::eCommands::Texture:		Communications_Outgoing_Textures(client); break;
 			case CmdHeader::eCommands::Background:	Communications_Outgoing_Background(client); break;
 			case CmdHeader::eCommands::Clipboard:	Communications_Outgoing_Clipboard(client); break;
+			case CmdHeader::eCommands::ClientName:	Communications_Outgoing_ClientName(client); break;
 			case CmdHeader::eCommands::DrawFrame:	Communications_Outgoing_Frame(client); break;
 			// Commands not sent in main loop, by Client
 			case CmdHeader::eCommands::Input:
@@ -415,6 +430,8 @@ bool Communications_Initialize(ClientInfo& client)
 			}
 		}
 
+		StringCopy(client.mServerName, cmdVersionRcv.mClientName);
+		client.mPendingClientNameOut.Free();									// Handshake already sent the current name
 		client.mpSocketComs					= pNewComSocket;					// Take ownerhip of socket
 		client.mBGSettingSent.mTextureId	= client.mBGSetting.mTextureId-1u;	// Force sending the Background settings (by making different than current settings)
 		client.mFrameIndex					= 0;
