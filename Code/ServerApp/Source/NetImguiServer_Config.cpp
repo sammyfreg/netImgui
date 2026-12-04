@@ -101,6 +101,7 @@ Client::Client()
 , mConnectAuto(false)
 , mConnectRequest(false)
 , mConnectForce(false)
+, mConnectAutoSuspended(false)
 , mConnectStatus(eStatus::Disconnected)
 {
 	NetImgui::Internal::StringCopy(mClientName, "New Client");
@@ -215,6 +216,7 @@ void Client::SetProperty_ConnectAuto(uint32_t configID, bool value)
 	int index = FindClientIndex(configID);
 	if (index != -1){
 		gConfigList[index]->mConnectAuto = value;
+		gConfigList[index]->mConnectAutoSuspended = false;
 	}
 }
 
@@ -228,6 +230,21 @@ void Client::SetProperty_ConnectRequest(uint32_t configID, bool value, bool forc
 		gConfigList[index]->mConnectRequest 	= value && !force;
 		gConfigList[index]->mConnectForce 		= value && force;
 		gConfigList[index]->mConnectLastTime	= std::chrono::steady_clock::now();
+		if (value){
+			gConfigList[index]->mConnectAutoSuspended = false;
+		}
+	}
+}
+
+//=================================================================================================
+void Client::SetProperty_ConnectAutoSuspended(uint32_t configID, bool value)
+//=================================================================================================
+{
+	std::lock_guard<std::mutex> guard(gConfigLock);
+	int index = FindClientIndex(configID);
+	if (index != -1){
+		gConfigList[index]->mConnectAutoSuspended	= value;
+		gConfigList[index]->mConnectLastTime		= std::chrono::steady_clock::now();
 	}
 }
 
