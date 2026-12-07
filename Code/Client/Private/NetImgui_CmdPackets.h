@@ -59,6 +59,7 @@ struct alignas(8) CmdVersion : public CmdHeader
 		IsConnected 		= 0x02,	// Client telling Server there's already a valid connection (can potentially be taken over if !IsUnavailable)
 		ConnectForce		= 0x04,	// Server telling Client it want to take over connection if there's already one
 		ConnectExclusive	= 0x08,	// Server telling Client that once connected, others servers should be denied access
+		FocusOnConnect		= 0x10,	// Client asking Server to select its window when connected
 	};
 	CmdVersion() : CmdHeader(CmdHeader::eCommands::Version, sizeof(CmdVersion)){}
 	char		mClientName[64]			= {};

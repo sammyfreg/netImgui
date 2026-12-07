@@ -393,6 +393,7 @@ bool Communications_Initialize(ClientInfo& client)
 	StringCopy(cmdVersionSend.mClientName, client.mName);
 	cmdVersionSend.mFlags			= client.IsConnected() && !bCanConnect ? static_cast<uint8_t>(CmdVersion::eFlags::IsConnected): 0;
 	cmdVersionSend.mFlags			|= client.IsConnected() && !client.mServerForceConnectEnabled ? static_cast<uint8_t>(CmdVersion::eFlags::IsUnavailable) : 0;
+	cmdVersionSend.mFlags			|= client.mFocusOnConnect ? static_cast<uint8_t>(CmdVersion::eFlags::FocusOnConnect) : 0;
 	
 	PendingSend.pCommand 	= reinterpret_cast<CmdPendingRead*>(&cmdVersionSend);
 	while( !PendingSend.IsDone() ){

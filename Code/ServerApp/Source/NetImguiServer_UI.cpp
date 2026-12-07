@@ -27,6 +27,7 @@ static ImGuiID				gMainDockID							= 0;
 static float				gDisplayFPS							= 30.f;
 static auto					gLastUIUpdate						= std::chrono::steady_clock::now();
 static App::ServerTexture*	gpBackgroundTexture;
+static int					gTabSelect_FrameCount				= 0;
 
 static uint32_t							gPopup_ConfirmDisconnect_ClientIdx	= kClientRemoteInvalid;
 static uint32_t							gPopup_ConfirmDelete_ConfigIdx		= NetImguiServer::Config::Client::kInvalidRuntimeID;
@@ -534,11 +535,30 @@ void DrawImguiContent_Clients()
 	// Display each connected client window
 	//---------------------------------------------------------------------------------------------
 	bool hasConnection(false), hasClipboardSet(false);
+	bool hasNewWindow(false), hasFocusRequest(false);
+	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
+	{
+		RemoteClient::Client& client = RemoteClient::Client::Get(i);
+		hasNewWindow	|= client.mbIsConnected && !client.mbWindowShown;
+		hasFocusRequest	|= client.mbIsConnected && !client.mbWindowShown && client.mbFocusOnConnect;
+	}
+	if( hasNewWindow )
+	{
+		// Dear ImGui selects a newly docked window a frame after it appears, the wanted selection is restored after that
+		for(uint32_t i(0); (hasFocusRequest || gTabSelect_FrameCount == 0) && i<RemoteClient::Client::GetCountMax(); ++i)
+		{
+			RemoteClient::Client& client = RemoteClient::Client::Get(i);
+			client.mbTabRestore = client.mbIsConnected && (hasFocusRequest ? !client.mbWindowShown && client.mbFocusOnConnect : client.mbWindowShown && client.mbIsVisible);
+		}
+		gTabSelect_FrameCount = 4;
+	}
+
 	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
 	{
 		RemoteClient::Client& client = RemoteClient::Client::Get(i);
 		if( client.mbIsConnected )
 		{
+			client.mbWindowShown = true;
 			ImGui::PushID(i);
 			ImGui::SetNextWindowBgAlpha(1.0);
 			ImGui::SetNextWindowDockID(gMainDockID, ImGuiCond_Once);
@@ -592,6 +612,18 @@ void DrawImguiContent_Clients()
 		}
 	}
 	
+	if( gTabSelect_FrameCount > 0 )
+	{
+		--gTabSelect_FrameCount;
+		for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
+		{
+			RemoteClient::Client& client = RemoteClient::Client::Get(i);
+			if( client.mbIsConnected && client.mbTabRestore && !client.mbIsVisible ){
+				ImGui::SetWindowFocus(client.mWindowID);
+			}
+		}
+	}
+
 	//---------------------------------------------------------------------------------------------	
 	// Retrieve Server Clipboard content and Update Clients Clipboard
 	//---------------------------------------------------------------------------------------------	

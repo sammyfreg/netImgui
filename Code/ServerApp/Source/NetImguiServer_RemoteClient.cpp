@@ -237,6 +237,9 @@ void Client::Uninitialize()
 	mbCompressionSkipOncePending	= false;
 	mbDisconnectPending				= false;
 	mbIsConnected					= false;
+	mbFocusOnConnect				= false;
+	mbWindowShown					= false;
+	mbTabRestore					= false;
 	mbIsFree						= true;
 	mBGNeedUpdate					= true;
 }

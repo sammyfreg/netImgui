@@ -279,6 +279,11 @@ NETIMGUI_API	void				SetCompressionMode(eCompressionMode eMode);
 NETIMGUI_API	eCompressionMode	GetCompressionMode();
 
 //=================================================================================================
+// Ask the NetImguiServer to select this client's window when it connects
+//=================================================================================================
+NETIMGUI_API	void				SetFocusOnConnect(bool focusOnConnect);
+
+//=================================================================================================
 // Helper functions
 //=================================================================================================
 NETIMGUI_API	uint8_t				GetTexture_BitsPerPixel	(eTexFormat eFormat);

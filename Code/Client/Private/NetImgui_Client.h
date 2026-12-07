@@ -129,6 +129,7 @@ struct ClientInfo
 	bool								mServerCompressionEnabled	= false;	// If Server would like compression to be enabled (mClientCompressionMode value can override this value)
 	bool								mServerCompressionSkip		= false;	// Force ignore compression setting for 1 frame
 	bool 								mServerForceConnectEnabled	= true;		// If another NetImguiServer can take connection away from the one currently active
+	bool								mFocusOnConnect				= false;	// If the NetImguiServer should select this client's window when connected
 	ThreadFunctPtr						mThreadFunction				= nullptr;	// Function to use when laucnhing new threads
 	float								mFontSavedScaling			= 0.f;		// Original Font scaling before our override between NewFrame / EndFrame
 	float 								mFontServerScale			= 1.f;		// Desired Font DPI Scaling by the NetImgui Server
