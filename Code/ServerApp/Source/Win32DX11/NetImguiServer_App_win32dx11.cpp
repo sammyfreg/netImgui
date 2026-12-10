@@ -197,6 +197,12 @@ int main(int, char**)
             CreateRenderTarget();
         }
 
+        // @SAMPLE_EDIT (Only use the gamepad while the Server window is in the foreground, it can also be playing a game on the same computer)
+        if (::GetForegroundWindow() != hwnd)
+            io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+
         // Start the Dear ImGui frame
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
