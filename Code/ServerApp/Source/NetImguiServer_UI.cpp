@@ -157,6 +157,7 @@ void Popup_ConfirmDisconnect()
 			{
 				client.mbDisconnectPending	= true;
 				pendingDisconnectOpen		= false;
+				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(client.mClientConfigID, true);
 							
 			}
 			sPopupSize = ImGui::GetWindowSize();

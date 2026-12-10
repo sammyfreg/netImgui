@@ -444,6 +444,18 @@ void NetworkConnectRequest_Send()
 				clientConfigID	= clientConfig.mRuntimeID;															// Keep track of ClientConfig we are attempting to connect to
 				pClientSocket	= NetImgui::Internal::Network::Connect(clientConfig.mHostName, clientConfig.mHostPort);
 			}
+			// Client disconnected by user: only check that it still listens, without a handshake, and resume auto connection once it stops
+			else if( clientConfig.IsAutoConnectProbeReady() && clientConfig.mHostPort != NetImguiServer::Config::Server::sPort )
+			{
+				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(clientConfig.mRuntimeID, true);
+				NetImgui::Internal::Network::SocketInfo* pProbeSocket = NetImgui::Internal::Network::Connect(clientConfig.mHostName, clientConfig.mHostPort);
+				if( pProbeSocket ){
+					NetImgui::Internal::Network::Disconnect(pProbeSocket);
+				}
+				else{
+					NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(clientConfig.mRuntimeID, false);
+				}
+			}
 		}			
 	
 		// Connection successful, find an available client slot
