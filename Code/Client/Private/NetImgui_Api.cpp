@@ -328,7 +328,9 @@ void EndFrame(void)
 			if( imDrawData )
 			{
 				imDrawData->CmdLists.resize(0);
+			#if IMGUI_VERSION_NUM < 19300 || !defined(IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 				imDrawData->CmdListsCount = 0;
+			#endif
 				imDrawData->TotalIdxCount = 0;
 				imDrawData->TotalVtxCount = 0;
 			}
