@@ -323,12 +323,27 @@ void EndFrame(void)
 			// (usually done in Render backend implementation) while not displaying anything.
 			if( imDrawData )
 			{
-				imDrawData->CmdLists.resize(0);
+				// Except for the draw lists the application duplicates, drawn at the client's own display size
+				int keptCount(0), keptIdxCount(0), keptVtxCount(0);
+				for (int i = 0; client.mDuplicatedDrawListFunction != nullptr && i < imDrawData->CmdLists.Size; ++i)
+				{
+					ImDrawList* pDrawList = imDrawData->CmdLists[i];
+					if( client.mDuplicatedDrawListFunction(*pDrawList) )
+					{
+						imDrawData->CmdLists[keptCount++]	= pDrawList;
+						keptIdxCount						+= pDrawList->IdxBuffer.Size;
+						keptVtxCount						+= pDrawList->VtxBuffer.Size;
+					}
+				}
+				if( keptCount > 0 ){
+					imDrawData->DisplaySize = client.mSavedDisplaySize;
+				}
+				imDrawData->CmdLists.resize(keptCount);
 			#if IMGUI_VERSION_NUM < 19300 || !defined(IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
-				imDrawData->CmdListsCount = 0;
+				imDrawData->CmdListsCount = keptCount;
 			#endif
-				imDrawData->TotalIdxCount = 0;
-				imDrawData->TotalVtxCount = 0;
+				imDrawData->TotalIdxCount = keptIdxCount;
+				imDrawData->TotalVtxCount = keptVtxCount;
 			}
 			ImGui::GetStyle().FontScaleDpi	= client.mFontSavedScaling;
 		#endif
@@ -493,6 +508,15 @@ eCompressionMode GetCompressionMode()
 	
 	Client::ClientInfo& client	= *gpClientInfo;
 	return static_cast<eCompressionMode>(client.mClientCompressionMode);
+}
+
+//=================================================================================================
+void SetDuplicatedDrawListCallback(DuplicatedDrawListFuncPtr duplicatedDrawListFunction)
+//=================================================================================================
+{
+	if (!gpClientInfo) return;
+
+	gpClientInfo->mDuplicatedDrawListFunction = duplicatedDrawListFunction;
 }
 
 //=================================================================================================

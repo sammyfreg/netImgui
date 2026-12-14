@@ -155,6 +155,7 @@ enum eCompressionMode {
 //-------------------------------------------------------------------------------------------------
 typedef void (*ThreadFunctPtr)(void threadedFunction(void* pClientInfo), void* pClientInfo);
 typedef void (*FontCreateFuncPtr)(float PreviousDPIScale, float NewDPIScale);
+typedef bool (*DuplicatedDrawListFuncPtr)(const ImDrawList& drawList);	// Return true to also keep this draw list on the client while connected
 
 //=================================================================================================
 // Initialize the Network Library
@@ -277,6 +278,12 @@ NETIMGUI_API	void				SetBackground(const ImVec4& bgColor, const ImVec4& textureT
 //=================================================================================================
 NETIMGUI_API	void				SetCompressionMode(eCompressionMode eMode);
 NETIMGUI_API	eCompressionMode	GetCompressionMode();
+
+//=================================================================================================
+// Keep drawing the draw lists accepted by this function on the client while connected
+// Note: They are also drawn on the NetImguiServer. Dear ImGui 1.92+. A null function disables it.
+//=================================================================================================
+NETIMGUI_API	void				SetDuplicatedDrawListCallback(DuplicatedDrawListFuncPtr duplicatedDrawListFunction);
 
 //=================================================================================================
 // Helper functions
