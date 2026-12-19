@@ -215,6 +215,12 @@ int main(int argc, char **argv) // @SAMPLE_EDIT (added parameters names so we ca
             continue;
         }
 
+        // @SAMPLE_EDIT (Only use the gamepad while the Server window is in the foreground, it can also be playing a game on the same computer)
+        if (glfwGetWindowAttrib(window, GLFW_FOCUSED) == 0)
+            io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+
         // Start the Dear ImGui frame
 		NetImguiServer::App::UpdateClientDraw(); // @SAMPLE_EDIT (Request each client to update their drawing content )
         ImGui_ImplOpenGL3_NewFrame();
