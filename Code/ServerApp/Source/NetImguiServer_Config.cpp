@@ -113,10 +113,10 @@ void Client::SetConfig(const Client& config)
 {
 	std::lock_guard<std::mutex> guard(gConfigLock);	
 	
-	// Only allow 1 transient connection to keep things clean	
+	// Only allow 1 transient connection per host and port, to keep things clean
 	for(int i=0; config.IsTransient() && i<gConfigList.size(); ++i)
 	{
-		if( gConfigList[i] && gConfigList[i]->IsTransient())
+		if( gConfigList[i] && gConfigList[i]->IsTransient() && gConfigList[i]->mHostPort == config.mHostPort && strcmp(gConfigList[i]->mHostName, config.mHostName) == 0)
 		{
 			NetImgui::Internal::netImguiDelete(gConfigList[i]);
 			gConfigList.erase(&gConfigList[i]);
