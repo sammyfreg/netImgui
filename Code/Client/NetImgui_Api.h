@@ -4,12 +4,12 @@
 //! @Name		: NetImgui
 //=================================================================================================
 //! @author		: Sammy Fatnassi
-//! @date		: 2026/05/27
-//!	@version	: v1.13.3
+//! @date		: 2026/11/29
+//!	@version	: v1.13.4
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.3"	// Added support for texture&vertex IM_COL32 and fixed a connection init issue
-#define NETIMGUI_VERSION_NUM	11303
+#define NETIMGUI_VERSION		"1.13.4"	// Improvement to threading & coms
+#define NETIMGUI_VERSION_NUM	11304
 
 
 //-------------------------------------------------------------------------------------------------
