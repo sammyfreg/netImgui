@@ -281,6 +281,9 @@ NETIMGUI_API	void				SetCompressionMode(eCompressionMode eMode);
 NETIMGUI_API	eCompressionMode	GetCompressionMode();
 
 //=================================================================================================
+// Ask the NetImguiServer to select this client's window when it connects
+//=================================================================================================
+NETIMGUI_API	void				SetFocusOnConnect(bool focusOnConnect);
 // Send the keyboard input received from the NetImguiServer to the application first
 // Note: Lets the application route keys through its own input system instead of ImGuiIO.
 //		 Call after 'Startup()'. A null function keeps the default ImGuiIO behavior.

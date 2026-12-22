@@ -498,6 +498,15 @@ eCompressionMode GetCompressionMode()
 }
 
 //=================================================================================================
+void SetFocusOnConnect(bool focusOnConnect)
+//=================================================================================================
+{
+  if (!gpClientInfo) return;
+	Client::ClientInfo& client	= *gpClientInfo;
+  client.mFocusOnConnect = focusOnConnect;
+}
+
+//=================================================================================================
 void SetKeyboardInputCallbacks(KeyEventFuncPtr keyEventFunction, CharEventFuncPtr charEventFunction)
 //=================================================================================================
 {
