@@ -3,6 +3,7 @@
 
 #if NETIMGUI_ENABLED
 #include <algorithm>
+#include <chrono>
 #include <thread>
 #include "NetImgui_Client.h"
 #include "NetImgui_Network.h"
@@ -15,6 +16,23 @@ namespace NetImgui {
 static Client::ClientInfo* gpClientInfo = nullptr;
 
 bool ProcessInputData(Client::ClientInfo& client);
+
+static constexpr std::chrono::milliseconds kWaitSleepDuration(1);
+static constexpr std::chrono::seconds kWaitTimeoutDuration(5);
+
+// Wait for the communication threads to finish, without burning a core.
+// Returns false when the threads are still active after the timeout.
+static bool WaitForClientInactive(Client::ClientInfo& client)
+{
+	const std::chrono::steady_clock::time_point timeoutTime = std::chrono::steady_clock::now() + kWaitTimeoutDuration;
+	while( client.IsActive() ){
+		if( std::chrono::steady_clock::now() >= timeoutTime ){
+			return false;
+		}
+		std::this_thread::sleep_for(kWaitSleepDuration);
+	}
+	return true;
+}
 
 //=================================================================================================
 void DefaultStartCommunicationThread(void ComFunctPtr(void*), void* pClient)
@@ -43,9 +61,10 @@ bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serve
 
 	Client::ClientInfo& client	= *gpClientInfo;
 	Disconnect();
-	
-	while (client.IsActive()){
-		std::this_thread::yield();
+
+	// Abort when the previous connection refuses to terminate
+	if( !WaitForClientInactive(client) ){
+		return false;
 	}
 
 	client.ContextRestore();		// Restore context setting override, after a disconnect
@@ -77,9 +96,11 @@ bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr 
 	Client::ClientInfo& client = *gpClientInfo;
 	Disconnect();
 
-	while (client.IsActive())
-		std::this_thread::yield();
-	
+	// Abort when the previous connection refuses to terminate
+	if( !WaitForClientInactive(client) ){
+		return false;
+	}
+
 	client.ContextRestore();		// Restore context setting override, after a disconnect
 	client.ContextRemoveHooks();	// Remove hooks callback only when completly disconnected
 	
@@ -94,7 +115,6 @@ bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr 
 	if (client.mpSocketPending.load() != nullptr)
 	{				
 		client.ContextInitialize();
-		client.mSocketListenPort = serverPort;
 		client.mThreadFunction(Client::CommunicationsHost, &client);
 	}
 
@@ -107,35 +127,19 @@ void Disconnect(void)
 {
 	if (!gpClientInfo) return;
 	
-	// Attempt fake connection on local socket waiting for a Server connection,
-	// so the blocking operation can terminate and release the communication thread
 	Client::ClientInfo& client	= *gpClientInfo;
-	client.mbDisconnectPending	= true;
 	client.mbDisconnectListen	= true;
-	if( client.mpSocketListen.load() != nullptr && client.mSocketListenPort != 0 )
-	{
-		Network::SocketInfo* pFakeSocket	= Network::Connect("127.0.0.1", client.mSocketListenPort);
-		client.mSocketListenPort			= 0;
-		client.mbDisconnectPending			= true;
+	client.ConnectionTerminate();
 
-		if(pFakeSocket){
-			Network::Disconnect(pFakeSocket);
-		}
+	// Wait on 'listening'host' thread to terminate. 
+	// Listening sockets are non-blocking so the host thread can abort
+	
+	const std::chrono::steady_clock::time_point timeoutTime = std::chrono::steady_clock::now() + kWaitTimeoutDuration;
+	while( (client.mbComInitActive || client.IsActive()) && std::chrono::steady_clock::now() < timeoutTime ){
+		std::this_thread::sleep_for(kWaitSleepDuration);
 	}
-
-	// Wait for connection attempt to complete and fail
-	while( client.mbComInitActive || client.mbClientThreadActive ){
-		std::this_thread::yield();
-	}
-
-	// If fake connection to exit Listening failed, force disconnect socket directly
-	// even though it might potentially cause a race condition
-	Network::SocketInfo* pListenSocket =  client.mpSocketListen.exchange(nullptr);
-	if( pListenSocket ){
-		Network::Disconnect(pListenSocket);
-	}
-
-	Network::SocketInfo* pPendingSocket =  client.mpSocketPending.exchange(nullptr);
+	
+	Network::SocketInfo* pPendingSocket = client.mpSocketPending.exchange(nullptr);
 	if( pPendingSocket ){
 		Network::Disconnect(pPendingSocket);
 	}
@@ -497,9 +501,20 @@ eCompressionMode GetCompressionMode()
 void SetFocusOnConnect(bool focusOnConnect)
 //=================================================================================================
 {
+  if (!gpClientInfo) return;
+	Client::ClientInfo& client	= *gpClientInfo;
+  client.mFocusOnConnect = focusOnConnect;
+}
+
+//=================================================================================================
+void SetKeyboardInputCallbacks(KeyEventFuncPtr keyEventFunction, CharEventFuncPtr charEventFunction)
+//=================================================================================================
+{
 	if (!gpClientInfo) return;
 
-	gpClientInfo->mFocusOnConnect = focusOnConnect;
+	Client::ClientInfo& client	= *gpClientInfo;
+	client.mKeyEventFunction	= keyEventFunction;
+	client.mCharEventFunction	= charEventFunction;
 }
 
 //=================================================================================================
@@ -521,8 +536,7 @@ void Shutdown()
 	if (!gpClientInfo) return;
 	
 	Disconnect();
-	while( gpClientInfo->IsActive() )
-		std::this_thread::yield();
+	WaitForClientInactive(*gpClientInfo);
 	Network::Shutdown();
 	
 	netImguiDeleteSafe(gpClientInfo);
@@ -595,10 +609,22 @@ static inline void AddKeyEvent(const Client::ClientInfo& client, const CmdInput*
 #else
 	bool bChanged = (pCmdInput->mInputDownMask[valIndex] ^ client.mPreviousInputState.mInputDownMask[valIndex]) & valMask;
 	if( bChanged ){
-		ImGui::GetIO().AddKeyEvent(imguiKey, pCmdInput->mInputDownMask[valIndex] & valMask );
+		const bool bDown = (pCmdInput->mInputDownMask[valIndex] & valMask) != 0;
+		if( !client.mKeyEventFunction || !client.mKeyEventFunction(imguiKey, bDown) ){
+			ImGui::GetIO().AddKeyEvent(imguiKey, bDown);
+		}
 	}
 #endif
 }
+
+#if IMGUI_VERSION_NUM >= 18700
+static inline void AddKeyModEvent(const Client::ClientInfo& client, ImGuiKey imguiMod, bool bDown)
+{
+	if( !client.mKeyEventFunction || !client.mKeyEventFunction(imguiMod, bDown) ){
+		ImGui::GetIO().AddKeyEvent(imguiMod, bDown);
+	}
+}
+#endif
 
 static inline void AddKeyAnalogEvent(const Client::ClientInfo& client, const CmdInput* pCmdInput, CmdInput::NetImguiKeys netimguiKey, ImGuiKey imguiKey)
 {
@@ -802,10 +828,10 @@ bool ProcessInputData(Client::ClientInfo& client)
 		#define ImGuiMod_Alt ImGuiKey_ModAlt
 		#define ImGuiMod_Super ImGuiKey_ModSuper
 	#endif
-		io.AddKeyEvent(ImGuiMod_Ctrl,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModCtrl));
-		io.AddKeyEvent(ImGuiMod_Shift,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModShift));
-		io.AddKeyEvent(ImGuiMod_Alt,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModAlt));
-		io.AddKeyEvent(ImGuiMod_Super,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModSuper));
+		AddKeyModEvent(client, ImGuiMod_Ctrl,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModCtrl));
+		AddKeyModEvent(client, ImGuiMod_Shift,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModShift));
+		AddKeyModEvent(client, ImGuiMod_Alt,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModAlt));
+		AddKeyModEvent(client, ImGuiMod_Super,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModSuper));
 
 		// Mouse
 		io.AddMouseWheelEvent(wheelX, wheelY);
@@ -821,7 +847,9 @@ bool ProcessInputData(Client::ClientInfo& client)
 		io.InputQueueCharacters.resize(0);
 		while (client.mPendingKeyIn.ReadData(&character)){
 			ImWchar ConvertedKey = static_cast<ImWchar>(character);
-			io.AddInputCharacter(ConvertedKey);
+			if( !client.mCharEventFunction || !client.mCharEventFunction(ConvertedKey) ){
+				io.AddInputCharacter(ConvertedKey);
+			}
 		}
 
 		static_assert(sizeof(client.mPreviousInputState.mInputDownMask) == sizeof(pCmdInput->mInputDownMask), "Array size should match");
@@ -832,7 +860,9 @@ bool ProcessInputData(Client::ClientInfo& client)
 		client.mPreviousInputState.mMouseWheelVertPrev	= pCmdInput->mMouseWheelVert;
 		client.mPreviousInputState.mMouseWheelHorizPrev	= pCmdInput->mMouseWheelHoriz;
 		client.mServerCompressionEnabled				= pCmdInput->mCompressionUse;
-		client.mServerCompressionSkip					|= pCmdInput->mCompressionSkip;
+		if( pCmdInput->mCompressionSkip ){
+			client.mServerCompressionSkip				= true; // std::atomic<bool> has no '|=' operator, keep the same 'sticky flag' behavior
+		}
 	}
 
 	if( hasNewInput ){

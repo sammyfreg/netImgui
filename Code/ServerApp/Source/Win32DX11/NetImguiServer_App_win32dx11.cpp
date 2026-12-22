@@ -35,6 +35,7 @@ static UINT                     g_ResizeWidth = 0, g_ResizeHeight = 0;
 static ID3D11RenderTargetView*  g_mainRenderTargetView = nullptr;
 
 // Forward declarations of helper functions
+void NetImguiNamedPipeMsgReceive(HANDLE& hNamedPipe); // @SAMPLE_EDIT (receive connection requests forwarded by other instances)
 bool CreateDeviceD3D(HWND hWnd);
 void CleanupDeviceD3D();
 void CreateRenderTarget();
@@ -51,7 +52,7 @@ int main(int, char**)
     // Create application window
     WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, WndProc, 0L, 0L, GetModuleHandle(nullptr), nullptr, nullptr, nullptr, nullptr, L"NetImgui Server", nullptr }; // @SAMPLE_EDIT (changed name)
     ::RegisterClassExW(&wc);
-    HWND hwnd = ::CreateWindowW(wc.lpszClassName, L"NetImgui Server", WS_OVERLAPPEDWINDOW, 100, 100, (int)(1280 * main_scale), (int)(800 * main_scale), nullptr, nullptr, wc.hInstance, nullptr); // @SAMPLE_EDIT (changed name)// @SAMPLE_EDIT (changed name)
+    HWND hwnd = ::CreateWindowW(wc.lpszClassName, L"" NETIMGUI_SERVER_APP_TITLE, WS_OVERLAPPEDWINDOW, 100, 100, (int)(1280 * main_scale), (int)(800 * main_scale), nullptr, nullptr, wc.hInstance, nullptr); // @SAMPLE_EDIT (changed name)// @SAMPLE_EDIT (changed name)
 
     // Initialize Direct3D
     if (!CreateDeviceD3D(hwnd))
@@ -150,9 +151,12 @@ int main(int, char**)
     //=========================================================================================
     // @SAMPLE_EDIT (Start our own initialisation)
     done = !NetImguiServer::App::Startup( GetCommandLineA() );
+    HANDLE hNamedPipe = INVALID_HANDLE_VALUE;
     //=========================================================================================
     while (!done)
     {
+        NetImguiNamedPipeMsgReceive(hNamedPipe); // @SAMPLE_EDIT
+
         // Poll and handle messages (inputs, window resize, etc.)
         // See the WndProc() function below for our to dispatch events to the Win32 backend.
         MSG msg;
@@ -196,6 +200,12 @@ int main(int, char**)
             g_ResizeWidth = g_ResizeHeight = 0;
             CreateRenderTarget();
         }
+
+        // @SAMPLE_EDIT (Only use the gamepad while the Server window is in the foreground, it can also be playing a game on the same computer)
+        if (::GetForegroundWindow() != hwnd)
+            io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
         // Start the Dear ImGui frame
         ImGui_ImplDX11_NewFrame();

@@ -4,12 +4,12 @@
 //! @Name		: NetImgui
 //=================================================================================================
 //! @author		: Sammy Fatnassi
-//! @date		: 2026/05/27
-//!	@version	: v1.13.3
+//! @date		: 2026/11/29
+//!	@version	: v1.13.4
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.3"	// Added support for texture&vertex IM_COL32 and fixed a connection init issue
-#define NETIMGUI_VERSION_NUM	11303
+#define NETIMGUI_VERSION		"1.13.4"	// Improvement to threading & coms
+#define NETIMGUI_VERSION_NUM	11304
 
 
 //-------------------------------------------------------------------------------------------------
@@ -155,6 +155,8 @@ enum eCompressionMode {
 //-------------------------------------------------------------------------------------------------
 typedef void (*ThreadFunctPtr)(void threadedFunction(void* pClientInfo), void* pClientInfo);
 typedef void (*FontCreateFuncPtr)(float PreviousDPIScale, float NewDPIScale);
+typedef bool (*KeyEventFuncPtr)(ImGuiKey key, bool isDown);		// Return true when consumed, false to let netImgui add it to ImGuiIO
+typedef bool (*CharEventFuncPtr)(ImWchar character);			// Return true when consumed, false to let netImgui add it to ImGuiIO
 
 //=================================================================================================
 // Initialize the Network Library
@@ -282,6 +284,11 @@ NETIMGUI_API	eCompressionMode	GetCompressionMode();
 // Ask the NetImguiServer to select this client's window when it connects
 //=================================================================================================
 NETIMGUI_API	void				SetFocusOnConnect(bool focusOnConnect);
+// Send the keyboard input received from the NetImguiServer to the application first
+// Note: Lets the application route keys through its own input system instead of ImGuiIO.
+//		 Call after 'Startup()'. A null function keeps the default ImGuiIO behavior.
+//=================================================================================================
+NETIMGUI_API	void				SetKeyboardInputCallbacks(KeyEventFuncPtr keyEventFunction, CharEventFuncPtr charEventFunction);
 
 //=================================================================================================
 // Helper functions

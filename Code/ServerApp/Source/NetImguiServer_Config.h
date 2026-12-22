@@ -61,6 +61,7 @@ public:
 	// Transient values used while running
 	mutable bool		mConnectRequest;	//!< Attempt connecting to Client, after user request
 	mutable bool		mConnectForce;		//!< Attempt connecting to Client, after user request, even if already connected
+	mutable bool		mConnectAutoSuspended;	//!< No auto connection until the client stops listening
 	mutable eStatus		mConnectStatus;		//!< Connection status of associated client
 	mutable TimeStamp	mConnectLastTime;	//!< Last connection attempt time (avoid quickly retrying same client)
 					
@@ -81,7 +82,13 @@ public:
 		auto elapsedTime 	= std::chrono::steady_clock::now() - mConnectLastTime;
 		int durationSec		= static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(elapsedTime).count());
 		bool elapseOk		= durationSec > (mConnectStatus == eStatus::Disconnected ? 5 : 30);
-		return bAvailable && mConnectAuto && elapseOk;
+		return bAvailable && mConnectAuto && !mConnectAutoSuspended && elapseOk;
+	}
+	inline bool 	IsAutoConnectProbeReady()const {
+		bool bAvailable 	= mConnectStatus != eStatus::Connected && mConnectStatus != eStatus::Connecting;
+		auto elapsedTime 	= std::chrono::steady_clock::now() - mConnectLastTime;
+		int durationSec		= static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(elapsedTime).count());
+		return bAvailable && mConnectAuto && mConnectAutoSuspended && durationSec > 5;
 	}
 
 	// Add/Edit/Remove config
@@ -96,6 +103,7 @@ public:
 	static void		SetProperty_Status(uint32_t configID, eStatus Status);
 	static void		SetProperty_ConnectAuto(uint32_t configID, bool value);
 	static void		SetProperty_ConnectRequest(uint32_t configID, bool value, bool force);
+	static void		SetProperty_ConnectAutoSuspended(uint32_t configID, bool value);
 
 	// Client Config list management
 	static void		SaveAll();

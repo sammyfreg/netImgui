@@ -158,6 +158,7 @@ void Popup_ConfirmDisconnect()
 			{
 				client.mbDisconnectPending	= true;
 				pendingDisconnectOpen		= false;
+				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(client.mClientConfigID, true);
 							
 			}
 			sPopupSize = ImGui::GetWindowSize();
@@ -1026,6 +1027,10 @@ bool Startup()
 
 	ImGui::GetStyle().WindowMenuButtonPosition = ImGuiDir_Right;
 	ImGui::GetStyle().TabBorderSize = 1.f;
+	ImGui::GetStyle().Colors[ImGuiCol_TabSelected]					= ImVec4(0.26f, 0.59f, 0.98f, 1.f);
+	ImGui::GetStyle().Colors[ImGuiCol_TabSelectedOverline]			= ImVec4(1.f, 1.f, 1.f, 1.f);
+	ImGui::GetStyle().Colors[ImGuiCol_TabDimmedSelected]			= ImGui::GetStyle().Colors[ImGuiCol_TabSelected];
+	ImGui::GetStyle().Colors[ImGuiCol_TabDimmedSelectedOverline]	= ImGui::GetStyle().Colors[ImGuiCol_TabSelectedOverline];
 	return true;
 }
 

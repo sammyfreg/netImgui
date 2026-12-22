@@ -27,7 +27,7 @@ struct SocketInfo
 		constexpr DWORD	kComsNoDelay = 1;
 		setsockopt(mSocket, SOL_SOCKET, TCP_NODELAY, reinterpret_cast<const char*>(&kComsNoDelay), sizeof(kComsNoDelay));
 
-		const int kComsSendBuffer = 2*mSendSizeMax;
+		const int kComsSendBuffer = static_cast<int>(2*mSendSizeMax);
 		setsockopt(mSocket, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&kComsSendBuffer), sizeof(kComsSendBuffer));
 
 		//constexpr int	kComsRcvBuffer = 1014*1024;
@@ -35,7 +35,8 @@ struct SocketInfo
 	}
 
 	SOCKET mSocket;
-	int mSendSizeMax = 1024*1024;	// Limit tx data to avoid socket error on large amount (texture)
+	int32_t mSendSizeMax = 1024*1024;	// Limit tx data to avoid socket error on large amount (texture)
+	uint8_t mPadding[4] = {};
 };
 
 bool Startup()
@@ -122,8 +123,6 @@ SocketInfo* ListenStart(uint32_t ListenPort)
 		if(	bind(ListenSocket, reinterpret_cast<sockaddr*>(&server), sizeof(server)) != SOCKET_ERROR &&
 			listen(ListenSocket, 0) != SOCKET_ERROR )
 		{
-			u_long kIsNonBlocking = false;
-			ioctlsocket(ListenSocket, static_cast<long>(FIONBIO), &kIsNonBlocking);
 			return netImguiNew<SocketInfo>(ListenSocket);
 		}
 		closesocket(ListenSocket);
