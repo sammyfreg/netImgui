@@ -47,15 +47,17 @@ void CustomCommunicationsClient(void* pClientVoid)
 {	
 	IM_ASSERT(pClientVoid != nullptr);
 	ClientInfo* pClient				= reinterpret_cast<ClientInfo*>(pClientVoid);
-	pClient->mbDisconnectPending 	= false;
 	pClient->mbClientThreadActive 	= true;
 
 	//=============================================================================
 	//@SAMPLE_EDIT
-	pClient->mbDisconnectPending = !Communications_Initialize(*pClient);
+	// 'Communications_Initialize' claims the current connection generation, so the epoch
+	// must be read back after it, to detect a Disconnect() request issued from now on
+	bool bConnected					= Communications_Initialize(*pClient);
+	const uint32_t connectionEpoch	= pClient->mConnectionEpochActive.load();
 	//=============================================================================	
 
-	while( !pClient->mbDisconnectPending )
+	while( bConnected && !pClient->ConnectionIsTerminated(connectionEpoch) )
 	{
 		//=============================================================================
 		//@SAMPLE_EDIT

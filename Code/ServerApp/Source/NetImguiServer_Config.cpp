@@ -101,6 +101,7 @@ Client::Client()
 , mConnectAuto(false)
 , mConnectRequest(false)
 , mConnectForce(false)
+, mConnectAutoSuspended(false)
 , mConnectStatus(eStatus::Disconnected)
 {
 	NetImgui::Internal::StringCopy(mClientName, "New Client");
@@ -113,10 +114,10 @@ void Client::SetConfig(const Client& config)
 {
 	std::lock_guard<std::mutex> guard(gConfigLock);	
 	
-	// Only allow 1 transient connection to keep things clean	
+	// Only allow 1 transient connection per host and port, to keep things clean
 	for(int i=0; config.IsTransient() && i<gConfigList.size(); ++i)
 	{
-		if( gConfigList[i] && gConfigList[i]->IsTransient())
+		if( gConfigList[i] && gConfigList[i]->IsTransient() && gConfigList[i]->mHostPort == config.mHostPort && strcmp(gConfigList[i]->mHostName, config.mHostName) == 0)
 		{
 			NetImgui::Internal::netImguiDelete(gConfigList[i]);
 			gConfigList.erase(&gConfigList[i]);
@@ -215,6 +216,7 @@ void Client::SetProperty_ConnectAuto(uint32_t configID, bool value)
 	int index = FindClientIndex(configID);
 	if (index != -1){
 		gConfigList[index]->mConnectAuto = value;
+		gConfigList[index]->mConnectAutoSuspended = false;
 	}
 }
 
@@ -228,6 +230,21 @@ void Client::SetProperty_ConnectRequest(uint32_t configID, bool value, bool forc
 		gConfigList[index]->mConnectRequest 	= value && !force;
 		gConfigList[index]->mConnectForce 		= value && force;
 		gConfigList[index]->mConnectLastTime	= std::chrono::steady_clock::now();
+		if (value){
+			gConfigList[index]->mConnectAutoSuspended = false;
+		}
+	}
+}
+
+//=================================================================================================
+void Client::SetProperty_ConnectAutoSuspended(uint32_t configID, bool value)
+//=================================================================================================
+{
+	std::lock_guard<std::mutex> guard(gConfigLock);
+	int index = FindClientIndex(configID);
+	if (index != -1){
+		gConfigList[index]->mConnectAutoSuspended	= value;
+		gConfigList[index]->mConnectLastTime		= std::chrono::steady_clock::now();
 	}
 }
 

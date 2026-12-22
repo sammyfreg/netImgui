@@ -327,6 +327,15 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 			NetImgui::Internal::StringCopy(pClient->mInfoImguiVerName,		cmdVersionRcv.mImguiVerName);
 			NetImgui::Internal::StringCopy(pClient->mInfoNetImguiVerName,	cmdVersionRcv.mNetImguiVerName);
 			pClient->SetName(cmdVersionRcv.mClientName);
+
+			NetImguiServer::Config::Client clientConfig;
+			if( NetImguiServer::Config::Client::GetConfigByID(pClient->mClientConfigID, clientConfig) ){
+				NetImgui::Internal::StringFormat(pClient->mWindowID, "%s (%s)##%i", pClient->mInfoName, clientConfig.mClientName, static_cast<int>(pClient->mClientIndex)); // Using ClientIndex as a window unique ID
+			}
+			else{
+				NetImgui::Internal::StringFormat(pClient->mWindowID, "%s##%i", pClient->mInfoName, static_cast<int>(pClient->mClientIndex)); // Using ClientIndex as a window unique ID
+			}
+			pClient->mbFocusOnConnect	= (cmdVersionRcv.mFlags & static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::FocusOnConnect)) != 0;
 			return true;
 		}
 	}
@@ -446,6 +455,18 @@ void NetworkConnectRequest_Send()
 				NetImguiServer::Config::Client::SetProperty_Status(clientConfig.mRuntimeID, NetImguiServer::Config::Client::eStatus::Disconnected);
 				clientConfigID	= clientConfig.mRuntimeID;															// Keep track of ClientConfig we are attempting to connect to
 				pClientSocket	= NetImgui::Internal::Network::Connect(clientConfig.mHostName, clientConfig.mHostPort);
+			}
+			// Client disconnected by user: only check that it still listens, without a handshake, and resume auto connection once it stops
+			else if( clientConfig.IsAutoConnectProbeReady() && clientConfig.mHostPort != NetImguiServer::Config::Server::sPort )
+			{
+				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(clientConfig.mRuntimeID, true);
+				NetImgui::Internal::Network::SocketInfo* pProbeSocket = NetImgui::Internal::Network::Connect(clientConfig.mHostName, clientConfig.mHostPort);
+				if( pProbeSocket ){
+					NetImgui::Internal::Network::Disconnect(pProbeSocket);
+				}
+				else{
+					NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(clientConfig.mRuntimeID, false);
+				}
 			}
 		}			
 	

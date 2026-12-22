@@ -27,6 +27,7 @@ static ImGuiID				gMainDockID							= 0;
 static float				gDisplayFPS							= 30.f;
 static auto					gLastUIUpdate						= std::chrono::steady_clock::now();
 static App::ServerTexture*	gpBackgroundTexture;
+static int					gTabSelect_FrameCount				= 0;
 
 static uint32_t							gPopup_ConfirmDisconnect_ClientIdx	= kClientRemoteInvalid;
 static uint32_t							gPopup_ConfirmDelete_ConfigIdx		= NetImguiServer::Config::Client::kInvalidRuntimeID;
@@ -157,6 +158,7 @@ void Popup_ConfirmDisconnect()
 			{
 				client.mbDisconnectPending	= true;
 				pendingDisconnectOpen		= false;
+				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(client.mClientConfigID, true);
 							
 			}
 			sPopupSize = ImGui::GetWindowSize();
@@ -534,6 +536,24 @@ void DrawImguiContent_Clients()
 	// Display each connected client window
 	//---------------------------------------------------------------------------------------------
 	bool hasConnection(false), hasClipboardSet(false);
+	bool hasNewWindow(false), hasFocusRequest(false);
+	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
+	{
+		RemoteClient::Client& client = RemoteClient::Client::Get(i);
+		hasNewWindow	|= client.mbIsConnected && !client.mbWindowShown;
+		hasFocusRequest	|= client.mbIsConnected && !client.mbWindowShown && client.mbFocusOnConnect;
+	}
+	if( hasNewWindow )
+	{
+		// Dear ImGui selects a newly docked window a frame after it appears, the wanted selection is restored after that
+		for(uint32_t i(0); (hasFocusRequest || gTabSelect_FrameCount == 0) && i<RemoteClient::Client::GetCountMax(); ++i)
+		{
+			RemoteClient::Client& client = RemoteClient::Client::Get(i);
+			client.mbTabRestore = client.mbIsConnected && (hasFocusRequest ? !client.mbWindowShown && client.mbFocusOnConnect : client.mbWindowShown && client.mbIsVisible);
+		}
+		gTabSelect_FrameCount = 4;
+	}
+
 	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
 	{
 		RemoteClient::Client& client = RemoteClient::Client::Get(i);
@@ -545,6 +565,7 @@ void DrawImguiContent_Clients()
 				netImguiDeleteSafe(pClientName);
 			}
 
+			client.mbWindowShown = true;
 			ImGui::PushID(i);
 			ImGui::SetNextWindowBgAlpha(1.0);
 			ImGui::SetNextWindowDockID(gMainDockID, ImGuiCond_Once);
@@ -598,6 +619,18 @@ void DrawImguiContent_Clients()
 		}
 	}
 	
+	if( gTabSelect_FrameCount > 0 )
+	{
+		--gTabSelect_FrameCount;
+		for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
+		{
+			RemoteClient::Client& client = RemoteClient::Client::Get(i);
+			if( client.mbIsConnected && client.mbTabRestore && !client.mbIsVisible ){
+				ImGui::SetWindowFocus(client.mWindowID);
+			}
+		}
+	}
+
 	//---------------------------------------------------------------------------------------------	
 	// Retrieve Server Clipboard content and Update Clients Clipboard
 	//---------------------------------------------------------------------------------------------	
@@ -1000,6 +1033,10 @@ bool Startup()
 
 	ImGui::GetStyle().WindowMenuButtonPosition = ImGuiDir_Right;
 	ImGui::GetStyle().TabBorderSize = 1.f;
+	ImGui::GetStyle().Colors[ImGuiCol_TabSelected]					= ImVec4(0.26f, 0.59f, 0.98f, 1.f);
+	ImGui::GetStyle().Colors[ImGuiCol_TabSelectedOverline]			= ImVec4(1.f, 1.f, 1.f, 1.f);
+	ImGui::GetStyle().Colors[ImGuiCol_TabDimmedSelected]			= ImGui::GetStyle().Colors[ImGuiCol_TabSelected];
+	ImGui::GetStyle().Colors[ImGuiCol_TabDimmedSelectedOverline]	= ImGui::GetStyle().Colors[ImGuiCol_TabSelectedOverline];
 	return true;
 }
 

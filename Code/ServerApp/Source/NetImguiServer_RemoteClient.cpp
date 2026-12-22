@@ -238,6 +238,9 @@ void Client::Uninitialize()
 	mbCompressionSkipOncePending	= false;
 	mbDisconnectPending				= false;
 	mbIsConnected					= false;
+	mbFocusOnConnect				= false;
+	mbWindowShown					= false;
+	mbTabRestore					= false;
 	mbIsFree						= true;
 	mBGNeedUpdate					= true;
 }
@@ -608,6 +611,15 @@ void Client::CaptureImguiInput()
 		// Save analog keys (gamepad)
 		for (uint32_t i(0); i < NetImgui::Internal::CmdInput::kAnalog_Count; ++i) {
 			pNewInput->mInputAnalog[i] = ImGui::GetIO().KeysData[NetImgui::Internal::CmdInput::kAnalog_First+i].AnalogValue;
+		}
+		// Gamepad only forwarded while the Server uses it (the Server App can turn it off while unfocused)
+		if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NavEnableGamepad) == 0) {
+			for (uint32_t i(ImGuiKey_GamepadStart-ImGuiKey_NamedKey_BEGIN); i <= ImGuiKey_GamepadRStickDown-ImGuiKey_NamedKey_BEGIN; ++i) {
+				pNewInput->mInputDownMask[i/64] &= ~(0x0000000000000001ull << (i%64));
+			}
+			for (uint32_t i(0); i < NetImgui::Internal::CmdInput::kAnalog_Count; ++i) {
+				pNewInput->mInputAnalog[i] = 0.f;
+			}
 		}
 	}
 
