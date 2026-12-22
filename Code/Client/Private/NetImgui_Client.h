@@ -164,7 +164,7 @@ struct ClientInfo
 	ImVector<ClientTextureID>			mTexturesManagedList;					// Keep a list of managed textures we sent to Server (used to detect Dear ImGui managed textures changes)
 	KeyEventFuncPtr						mKeyEventFunction			= nullptr;	// Optional application handler of the keyboard keys received from server
 	CharEventFuncPtr					mCharEventFunction			= nullptr;	// Optional application handler of the input characters received from server
-	uint8_t*							PADDING3					= {nullptr};// Brings struct size to a multiple of 8 bytes in 32 bits
+	uint8_t*							PADDING4					= {nullptr};// Brings struct size to a multiple of 8 bytes in 32 bits
 
 #if !NETIMGUI_IMGUI_TEXTURES_ENABLED	// Method and data to track old font system status
 	bool 								OldFontIsChanged()const;				// Detect Font atlas changes
