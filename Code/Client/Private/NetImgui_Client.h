@@ -137,11 +137,11 @@ struct ClientInfo
 	bool								mbInsideNewEnd				= {false};	// Currently inside NetImgui::NewFrame() or NetImgui::EndFrame() (prevents recusrive hook call)
 	bool								mbValidDrawFrame			= {false};	// If we should forward the drawdata to the server at the end of ImGui::Render()
 	bool 								mServerForceConnectEnabled	= {true};	// If another NetImguiServer can take connection away from the one currently active
-  bool								mFocusOnConnect				= false;	// If the NetImguiServer should select this client's window when connected
+	bool								mFocusOnConnect				= false;	// If the NetImguiServer should select this client's window when connected
 	uint8_t								mClientCompressionMode		= {eCompressionMode::kUseServerSetting};
 	std::atomic<bool>					mServerCompressionEnabled	= {false};	// If Server would like compression to be enabled (mClientCompressionMode value can override this value)
 	std::atomic<bool>					mServerCompressionSkip		= {false};	// Force ignore compression setting for 1 frame
-	uint8_t								PADDING2[5]					= {};
+	uint8_t								PADDING2[1]					= {};
 	float								mFontSavedScaling			= {0.f};	// Original Font scaling before our override between NewFrame / EndFrame
 	std::atomic<float>					mFontServerScale			= {1.f};	// Desired Font DPI Scaling by the NetImgui Server
 	std::atomic<float>					mDesiredFps					= {30.f};	// How often we should update the remote drawing. Received from server
