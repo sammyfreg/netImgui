@@ -498,10 +498,36 @@ eCompressionMode GetCompressionMode()
 }
 
 //=================================================================================================
+void SetClientName(const char* clientName)
+//=================================================================================================
+{
+	if (!gpClientInfo) return;
+
+	Client::ClientInfo& client = *gpClientInfo;
+	StringCopy(client.mName, (clientName == nullptr || clientName[0] == 0 ? "Unnamed" : clientName));
+	if( client.IsConnected() )
+	{
+		CmdClientName* pCmdClientName = netImguiNew<CmdClientName>();
+		StringCopy(pCmdClientName->mClientName, client.mName);
+		client.mPendingClientNameOut.Assign(pCmdClientName);
+	}
+}
+
+//=================================================================================================
+const char* GetServerName(void)
+//=================================================================================================
+{
+	if (!gpClientInfo || !gpClientInfo->IsConnected()) return "";
+
+	return gpClientInfo->mServerName;
+}
+
+//=================================================================================================
 void SetFocusOnConnect(bool focusOnConnect)
 //=================================================================================================
 {
   if (!gpClientInfo) return;
+  
 	Client::ClientInfo& client	= *gpClientInfo;
   client.mFocusOnConnect = focusOnConnect;
 }

@@ -280,6 +280,16 @@ NETIMGUI_API	void				SetBackground(const ImVec4& bgColor, const ImVec4& textureT
 NETIMGUI_API	void				SetCompressionMode(eCompressionMode eMode);
 NETIMGUI_API	eCompressionMode	GetCompressionMode();
 
+  //=================================================================================================
+// Change the client name displayed by the NetImguiServer, also while connected
+//=================================================================================================
+NETIMGUI_API	void				SetClientName(const char* clientName);
+
+//=================================================================================================
+// Name of the connected NetImguiServer (its user and host name), empty when not connected
+//=================================================================================================
+NETIMGUI_API	const char*			GetServerName(void);
+
 //=================================================================================================
 // Ask the NetImguiServer to select this client's window when it connects
 //=================================================================================================

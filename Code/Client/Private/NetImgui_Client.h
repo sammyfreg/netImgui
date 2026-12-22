@@ -109,13 +109,15 @@ struct ClientInfo
 	// Misc
 	//---------------------------------------------------------------------------------------------	
 	char								mName[64]					= {};	
+	char								mServerName[64]				= {};		// Name sent by the connected Server (its user and host name)
 	ImVector<CmdTexture*>				mTextureCmdTracked;						// List of texture commands to create textures used by this client (note for large texture count, should be replace with a unordered_map for fast operations)
 	ExchangePtr<CmdDrawFrame>			mPendingFrameOut;
 	ExchangePtr<CmdBackground>			mPendingBackgroundOut;
 	ExchangePtr<CmdInput>				mPendingInputIn;
 	ExchangePtr<CmdClipboard>			mPendingClipboardIn;					// Clipboard content received from Server and waiting to be taken by client
 	ExchangePtr<CmdClipboard>			mPendingClipboardOut;					// Clipboard content copied on Client and waiting to be sent to Server
-	ImGuiContext*						mpContext					= {nullptr};// Context that the remote drawing should use (the one active when connection request happened)
+	ExchangePtr<CmdClientName>			mPendingClientNameOut;					// Client name changed while connected and waiting to be sent to Server
+	ImGuiContext*						mpContext					= nullptr;	// Context that the remote drawing should use (the one active when connection request happened)
 	PendingCom 							mPendingRcv;							// Data being currently received from Server
 	PendingCom 							mPendingSend;							// Data being currently sent to Server
 	CmdInput*							mpCmdInputPending			= {nullptr};// Last Input Command from server, waiting to be processed by client
@@ -135,16 +137,17 @@ struct ClientInfo
 	bool								mbInsideNewEnd				= {false};	// Currently inside NetImgui::NewFrame() or NetImgui::EndFrame() (prevents recusrive hook call)
 	bool								mbValidDrawFrame			= {false};	// If we should forward the drawdata to the server at the end of ImGui::Render()
 	bool 								mServerForceConnectEnabled	= {true};	// If another NetImguiServer can take connection away from the one currently active
-  bool								mFocusOnConnect				= false;	// If the NetImguiServer should select this client's window when connected
+	bool								mFocusOnConnect				= false;	// If the NetImguiServer should select this client's window when connected
 	uint8_t								mClientCompressionMode		= {eCompressionMode::kUseServerSetting};
 	std::atomic<bool>					mServerCompressionEnabled	= {false};	// If Server would like compression to be enabled (mClientCompressionMode value can override this value)
 	std::atomic<bool>					mServerCompressionSkip		= {false};	// Force ignore compression setting for 1 frame
-	uint8_t								PADDING2[5]					= {};
+	uint8_t								PADDING2[1]					= {};
 	float								mFontSavedScaling			= {0.f};	// Original Font scaling before our override between NewFrame / EndFrame
 	std::atomic<float>					mFontServerScale			= {1.f};	// Desired Font DPI Scaling by the NetImgui Server
 	std::atomic<float>					mDesiredFps					= {30.f};	// How often we should update the remote drawing. Received from server
 	ImGuiID								mhImguiHookNewframe			= {0};
 	ImGuiID								mhImguiHookEndframe			= {0};
+	uint8_t								PADDING3[12-sizeof(void*)]	= {};		// 4 bytes in 64 bits (8 in 32 bits), keeps next member 8 bytes aligned
 
 	//---------------------------------------------------------------------------------------------
 	// 8 bytes aligned members
@@ -161,8 +164,8 @@ struct ClientInfo
 	ImVector<ClientTextureID>			mTexturesManagedList;					// Keep a list of managed textures we sent to Server (used to detect Dear ImGui managed textures changes)
 	KeyEventFuncPtr						mKeyEventFunction			= nullptr;	// Optional application handler of the keyboard keys received from server
 	CharEventFuncPtr					mCharEventFunction			= nullptr;	// Optional application handler of the input characters received from server
+	uint8_t*							PADDING4					= {nullptr};// Brings struct size to a multiple of 8 bytes in 32 bits
 
-	uint8_t*							PADDING3					= {nullptr};
 #if !NETIMGUI_IMGUI_TEXTURES_ENABLED	// Method and data to track old font system status
 	bool 								OldFontIsChanged()const;				// Detect Font atlas changes
 	void 								OldFontUpdate();						// Update the font change tracking info
