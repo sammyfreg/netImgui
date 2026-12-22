@@ -109,7 +109,7 @@ struct ClientInfo
 	// Misc
 	//---------------------------------------------------------------------------------------------	
 	char								mName[64]					= {};	
-  char								mServerName[64]				= {};		// Name sent by the connected Server (its user and host name)
+	char								mServerName[64]				= {};		// Name sent by the connected Server (its user and host name)
 	ImVector<CmdTexture*>				mTextureCmdTracked;						// List of texture commands to create textures used by this client (note for large texture count, should be replace with a unordered_map for fast operations)
 	ExchangePtr<CmdDrawFrame>			mPendingFrameOut;
 	ExchangePtr<CmdBackground>			mPendingBackgroundOut;
@@ -147,6 +147,7 @@ struct ClientInfo
 	std::atomic<float>					mDesiredFps					= {30.f};	// How often we should update the remote drawing. Received from server
 	ImGuiID								mhImguiHookNewframe			= {0};
 	ImGuiID								mhImguiHookEndframe			= {0};
+	uint8_t								PADDING3[12-sizeof(void*)]	= {};		// 4 bytes in 64 bits (8 in 32 bits), keeps next member 8 bytes aligned
 
 	//---------------------------------------------------------------------------------------------
 	// 8 bytes aligned members
@@ -163,8 +164,8 @@ struct ClientInfo
 	ImVector<ClientTextureID>			mTexturesManagedList;					// Keep a list of managed textures we sent to Server (used to detect Dear ImGui managed textures changes)
 	KeyEventFuncPtr						mKeyEventFunction			= nullptr;	// Optional application handler of the keyboard keys received from server
 	CharEventFuncPtr					mCharEventFunction			= nullptr;	// Optional application handler of the input characters received from server
+	uint8_t*							PADDING3					= {nullptr};// Brings struct size to a multiple of 8 bytes in 32 bits
 
-	uint8_t*							PADDING3					= {nullptr};
 #if !NETIMGUI_IMGUI_TEXTURES_ENABLED	// Method and data to track old font system status
 	bool 								OldFontIsChanged()const;				// Detect Font atlas changes
 	void 								OldFontUpdate();						// Update the font change tracking info
