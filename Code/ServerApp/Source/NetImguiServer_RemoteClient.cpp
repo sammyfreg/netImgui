@@ -11,6 +11,9 @@ namespace NetImguiServer { namespace RemoteClient
 static Client* gpClients		= nullptr;	// Table of all potentially connected clients to this server
 static uint32_t gClientCountMax = 0;
 
+//=================================================================================================
+// ImDrawData wrapper Constructor
+//=================================================================================================
 NetImguiImDrawData::NetImguiImDrawData()
 : mCommandList(nullptr)
 {
@@ -18,7 +21,9 @@ NetImguiImDrawData::NetImguiImDrawData()
 	CmdLists.push_back(&mCommandList);
 }
 
-
+//=================================================================================================
+// Client Constructor
+//=================================================================================================
 Client::Client()
 : mPendingTextureReadIndex(0)
 , mPendingTextureWriteIndex(0)
@@ -29,11 +34,17 @@ Client::Client()
 {
 }
 
+//=================================================================================================
+// Client Destructor
+//=================================================================================================
 Client::~Client()
 {
 	Uninitialize();
 }
 
+//=================================================================================================
+// Receive a new DrawFrame command (Communication Thread)
+//=================================================================================================
 void Client::ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame* pFrameData)
 {
 	if( pFrameData->mCompressed )
@@ -68,17 +79,20 @@ void Client::ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame* pFrameData)
 	}
 }
 
+//=================================================================================================
+// Receive a new Texture command, and queue it for the main thread (Communication Thread)
+//=================================================================================================
 void Client::ReceiveTexture(NetImgui::Internal::CmdTexture* pTextureCmd)
 {
 	if( pTextureCmd )
 	{
-		// Mismatch between client and server RGBA32 format, 
+		// Mismatch between client and server RGBA32 format,
 		// shuffle bits around to match what is expected on the Server
 		if( mRGBA32_A_Mask != 0 && pTextureCmd->mFormat == NetImgui::eTexFormat::kTexFmtRGBA8 )
 		{
 			uint32_t texDataSize	= pTextureCmd->mSize - sizeof(NetImgui::Internal::CmdTexture);
-			uint32_t* pRGBACur 		= reinterpret_cast<uint32_t*>(pTextureCmd->mpTextureData.Get());
-			uint32_t* pRGBAEnd 		= reinterpret_cast<uint32_t*>(pTextureCmd->mpTextureData.Get()+texDataSize);
+			uint32_t* pRGBACur		= reinterpret_cast<uint32_t*>(pTextureCmd->mpTextureData.Get());
+			uint32_t* pRGBAEnd		= reinterpret_cast<uint32_t*>(pTextureCmd->mpTextureData.Get()+texDataSize);
 			while( pRGBACur < pRGBAEnd )
 			{
 				uint32_t R	= (*pRGBACur >> mRGBA32_R_Shift) & 0xFF;
@@ -95,7 +109,7 @@ void Client::ReceiveTexture(NetImgui::Internal::CmdTexture* pTextureCmd)
 			std::this_thread::yield();
 		}
 
-		uint64_t writeIndex 			= mPendingTextureWriteIndex % IM_ARRAYSIZE(mpPendingTextures);
+		uint64_t writeIndex				= mPendingTextureWriteIndex % IM_ARRAYSIZE(mpPendingTextures);
 		mpPendingTextures[writeIndex]	= pTextureCmd;
 		mPendingTextureWriteIndex		= mPendingTextureWriteIndex + 1;
 	}
@@ -108,8 +122,8 @@ void Client::ProcessPendingTextureCmds()
 {
 	while( mPendingTextureReadIndex != mPendingTextureWriteIndex )
 	{
-		uint64_t readIndex 								= mPendingTextureReadIndex % IM_ARRAYSIZE(mpPendingTextures);
-		NetImgui::Internal::CmdTexture* pTextureCmd 	= mpPendingTextures[readIndex];
+		uint64_t readIndex								= mPendingTextureReadIndex % IM_ARRAYSIZE(mpPendingTextures);
+		NetImgui::Internal::CmdTexture* pTextureCmd		= mpPendingTextures[readIndex];
 		auto texIt										= mTextureTable.find(pTextureCmd->mTextureClientID);
 		NetImguiServer::App::ServerTexture* serverTex	= texIt != mTextureTable.end() ? texIt->second : nullptr;
 
@@ -137,19 +151,19 @@ void Client::ProcessPendingTextureCmds()
 		else if(isUpdate && serverTex && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_WantDestroy && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_Destroyed)
 		{
 			auto TexFormat = static_cast<NetImgui::eTexFormat>(pTextureCmd->mFormat);
-			if( serverTex->mTexData.Width < (int)(pTextureCmd->mWidth + pTextureCmd->mOffsetX) || 
+			if( serverTex->mTexData.Width < (int)(pTextureCmd->mWidth + pTextureCmd->mOffsetX) ||
 				serverTex->mTexData.Height < (int)(pTextureCmd->mHeight + pTextureCmd->mOffsetY) )
 			{
-				// Update bigger than texture should not happen, but left here as a precaution to avoid 
+				// Update bigger than texture should not happen, but left here as a precaution to avoid
 				// memory corruption. Could happen if there's an error with client/server re-using a texture ID somehow
 			}
 			else
 			{
-				size_t SrcLineBytes 	= NetImgui::GetTexture_BytePerLine(TexFormat, static_cast<uint32_t>(pTextureCmd->mWidth));
-				size_t DstLineBytes 	= NetImgui::GetTexture_BytePerLine(TexFormat, static_cast<uint32_t>(serverTex->mTexData.Width));
+				size_t SrcLineBytes		= NetImgui::GetTexture_BytePerLine(TexFormat, static_cast<uint32_t>(pTextureCmd->mWidth));
+				size_t DstLineBytes		= NetImgui::GetTexture_BytePerLine(TexFormat, static_cast<uint32_t>(serverTex->mTexData.Width));
 				size_t OffsetBytes		= (pTextureCmd->mOffsetY*DstLineBytes) + NetImgui::GetTexture_BytePerLine(TexFormat, pTextureCmd->mOffsetX);
 				const uint8_t* pDataSrc = pTextureCmd->mpTextureData.Get();
-				uint8_t* pDataDst 		= reinterpret_cast<uint8_t*>(serverTex->mTexData.GetPixels());
+				uint8_t* pDataDst		= reinterpret_cast<uint8_t*>(serverTex->mTexData.GetPixels());
 				for(uint64_t y(0); y < pTextureCmd->mHeight; ++y)
 				{
 					memcpy(	&pDataDst[OffsetBytes+(y*DstLineBytes)],
@@ -160,20 +174,20 @@ void Client::ProcessPendingTextureCmds()
 				if (serverTex->mTexData.Status != ImTextureStatus_WantCreate)
 				{
 					// Following code mostly copied from ImFontAtlasTextureBlockQueueUpload
-					ImTextureData* tex = &serverTex->mTexData;
-					ImTextureRect req = { 	(unsigned short)pTextureCmd->mOffsetX, (unsigned short)pTextureCmd->mOffsetY, 
+					ImTextureData* tex	= &serverTex->mTexData;
+					ImTextureRect req	= {	(unsigned short)pTextureCmd->mOffsetX, (unsigned short)pTextureCmd->mOffsetY,
 											(unsigned short)pTextureCmd->mWidth, (unsigned short)pTextureCmd->mHeight };
-					int new_x1 = ImMax(tex->UpdateRect.w == 0 ? 0 : tex->UpdateRect.x + tex->UpdateRect.w, req.x + req.w);
-					int new_y1 = ImMax(tex->UpdateRect.h == 0 ? 0 : tex->UpdateRect.y + tex->UpdateRect.h, req.y + req.h);
-					tex->UpdateRect.x = ImMin(tex->UpdateRect.x, req.x);
-					tex->UpdateRect.y = ImMin(tex->UpdateRect.y, req.y);
-					tex->UpdateRect.w = (unsigned short)(new_x1 - tex->UpdateRect.x);
-					tex->UpdateRect.h = (unsigned short)(new_y1 - tex->UpdateRect.y);
-					tex->UsedRect.x = ImMin(tex->UsedRect.x, req.x);
-					tex->UsedRect.y = ImMin(tex->UsedRect.y, req.y);
-					tex->UsedRect.w = (unsigned short)(ImMax(tex->UsedRect.x + tex->UsedRect.w, req.x + req.w) - tex->UsedRect.x);
-					tex->UsedRect.h = (unsigned short)(ImMax(tex->UsedRect.y + tex->UsedRect.h, req.y + req.h) - tex->UsedRect.y);
-					tex->Status = ImTextureStatus_WantUpdates;
+					int new_x1			= ImMax(tex->UpdateRect.w == 0 ? 0 : tex->UpdateRect.x + tex->UpdateRect.w, req.x + req.w);
+					int new_y1			= ImMax(tex->UpdateRect.h == 0 ? 0 : tex->UpdateRect.y + tex->UpdateRect.h, req.y + req.h);
+					tex->UpdateRect.x	= ImMin(tex->UpdateRect.x, req.x);
+					tex->UpdateRect.y	= ImMin(tex->UpdateRect.y, req.y);
+					tex->UpdateRect.w	= (unsigned short)(new_x1 - tex->UpdateRect.x);
+					tex->UpdateRect.h	= (unsigned short)(new_y1 - tex->UpdateRect.y);
+					tex->UsedRect.x		= ImMin(tex->UsedRect.x, req.x);
+					tex->UsedRect.y		= ImMin(tex->UsedRect.y, req.y);
+					tex->UsedRect.w		= (unsigned short)(ImMax(tex->UsedRect.x + tex->UsedRect.w, req.x + req.w) - tex->UsedRect.x);
+					tex->UsedRect.h		= (unsigned short)(ImMax(tex->UsedRect.y + tex->UsedRect.h, req.y + req.h) - tex->UsedRect.y);
+					tex->Status			= ImTextureStatus_WantUpdates;
 					tex->Updates.push_back(req);
 				}
 			}
@@ -183,6 +197,9 @@ void Client::ProcessPendingTextureCmds()
 	}
 }
 
+//=================================================================================================
+// Reset the client values, for a new connection
+//=================================================================================================
 void Client::Initialize()
 {
 	mConnectedTime			= std::chrono::steady_clock::now();
@@ -207,10 +224,13 @@ void Client::Initialize()
 	NetImgui::Internal::netImguiDeleteSafe(mpFrameDrawPrev);
 }
 
+//=================================================================================================
+// Release the client resources and make it available for a new connection
+//=================================================================================================
 void Client::Uninitialize()
 {
 	NetImguiServer::App::HAL_DestroyRenderTarget(mpHAL_AreaRT, mHAL_AreaTexture);
-	
+
 	for( auto serverTexIt : mTextureTable )
 	{
 		if( serverTexIt.second ){
@@ -245,13 +265,17 @@ void Client::Uninitialize()
 	mBGNeedUpdate					= true;
 }
 
+//=================================================================================================
 // Used on communication thread to let main thread know this client resources should be deleted
+//=================================================================================================
 void Client::Release()
 {
 	mbIsReleased = true;
 }
 
+//=================================================================================================
 // Window ID only depends on ClientIndex ('###'), so a name change keeps the window docked and open
+//=================================================================================================
 void Client::SetName(const char* name)
 {
 	NetImgui::Internal::StringCopy(mInfoName, name);
@@ -264,6 +288,9 @@ void Client::SetName(const char* name)
 	}
 }
 
+//=================================================================================================
+// Allocate the table of clients
+//=================================================================================================
 bool Client::Startup(uint32_t clientCountMax)
 {
 	gClientCountMax = clientCountMax;
@@ -271,6 +298,9 @@ bool Client::Startup(uint32_t clientCountMax)
 	return gpClients != nullptr;
 }
 
+//=================================================================================================
+// Release the table of clients
+//=================================================================================================
 void Client::Shutdown()
 {
 	gClientCountMax = 0;
@@ -281,11 +311,17 @@ void Client::Shutdown()
 	}
 }
 
+//=================================================================================================
+// Number of entries in the table of clients (connected or not)
+//=================================================================================================
 uint32_t Client::GetCountMax()
 {
 	return gClientCountMax;
 }
 
+//=================================================================================================
+// Get a client from its index in the table
+//=================================================================================================
 Client& Client::Get(uint32_t index)
 {
 	bool bValid = gpClients && index < gClientCountMax;
@@ -294,6 +330,9 @@ Client& Client::Get(uint32_t index)
 	return bValid ? gpClients[index] : sInvalidClient;
 }
 
+//=================================================================================================
+// Reserve an unused client entry (returns kInvalidClient when none available)
+//=================================================================================================
 uint32_t Client::GetFreeIndex()
 {
 	for (uint32_t i(0); i < gClientCountMax; ++i)
@@ -338,9 +377,9 @@ NetImguiImDrawData*	Client::GetImguiDrawData(ImTextureID EmtpyTextureID)
 				ImTextureRef serverTexRef	= EmtpyTextureID;
 				if( texIt != mTextureTable.end() && texIt->second )
 				{
-					ImTextureData* texData 			= &texIt->second->mTexData;
-					serverTexRef 					= texData->GetTexRef();
-					texIt->second->mLastFrameUsed 	= pPendingDrawData->mFrameIndex; // Needed to know when it is safe to release the texture resource
+					ImTextureData* texData			= &texIt->second->mTexData;
+					serverTexRef					= texData->GetTexRef();
+					texIt->second->mLastFrameUsed	= pPendingDrawData->mFrameIndex; // Needed to know when it is safe to release the texture resource
 					bHasPendingTextureUpdate		|= texData->Status != ImTextureStatus::ImTextureStatus_OK;
 				}
 				pCmdList->CmdBuffer[drawIdx].TexRef	= serverTexRef;
@@ -351,7 +390,6 @@ NetImguiImDrawData*	Client::GetImguiDrawData(ImTextureID EmtpyTextureID)
 		// wait 1 frame to display it
 		if( bHasPendingTextureUpdate )
 		{
-			
 			mpPendingDrawData = pPendingDrawData;
 		}
 		// New valid DrawData, use it for display
@@ -362,7 +400,7 @@ NetImguiImDrawData*	Client::GetImguiDrawData(ImTextureID EmtpyTextureID)
 			mLastDrawFrameIndex	= mpImguiDrawData->mFrameIndex;
 		}
 	}
-	
+
 	return mpImguiDrawData;
 }
 
@@ -382,14 +420,14 @@ void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame
 	NetImguiImDrawData* pDrawData	= NetImgui::Internal::netImguiNew<NetImguiImDrawData>();
 	pDrawData->mFrameIndex			= pCmdDrawFrame->mFrameIndex;
 	pDrawData->Valid				= true;
-    pDrawData->TotalVtxCount		= static_cast<int>(pCmdDrawFrame->mTotalVerticeCount);
+	pDrawData->TotalVtxCount		= static_cast<int>(pCmdDrawFrame->mTotalVerticeCount);
 	pDrawData->TotalIdxCount		= static_cast<int>(pCmdDrawFrame->mTotalIndiceCount);
-    pDrawData->DisplayPos.x			= pCmdDrawFrame->mDisplayArea[0];
+	pDrawData->DisplayPos.x			= pCmdDrawFrame->mDisplayArea[0];
 	pDrawData->DisplayPos.y			= pCmdDrawFrame->mDisplayArea[1];
-    pDrawData->DisplaySize.x		= pCmdDrawFrame->mDisplayArea[2] - pCmdDrawFrame->mDisplayArea[0];
+	pDrawData->DisplaySize.x		= pCmdDrawFrame->mDisplayArea[2] - pCmdDrawFrame->mDisplayArea[0];
 	pDrawData->DisplaySize.y		= pCmdDrawFrame->mDisplayArea[3] - pCmdDrawFrame->mDisplayArea[1];
-    pDrawData->FramebufferScale		= ImVec2(1,1); //! @sammyfreg Currently untested, so force set to 1
-    pDrawData->OwnerViewport		= nullptr;
+	pDrawData->FramebufferScale		= ImVec2(1,1); //! @sammyfreg Currently untested, so force set to 1
+	pDrawData->OwnerViewport		= nullptr;
 
 	ImDrawList* pCmdList			= pDrawData->CmdLists[0];
 	pCmdList->IdxBuffer.resize(pCmdDrawFrame->mTotalIndiceCount);
@@ -406,7 +444,7 @@ void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame
 
 		for(uint32_t i(0); i<pCmdDrawFrame->mDrawGroupCount; ++i){
 			const NetImgui::Internal::ImguiDrawGroup& drawGroup = pCmdDrawFrame->mpDrawGroups[i];
-				
+
 			// Copy/Convert Indices from network command to Dear ImGui indices format
 			const uint16_t* pIndices = reinterpret_cast<const uint16_t*>(drawGroup.mpIndices.Get());
 			if (drawGroup.mBytePerIndex == sizeof(ImDrawIdx))
@@ -443,7 +481,7 @@ void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame
 					pVertexDst[vtxIdx].pos.y	= pVertexSrc[vtxIdx].mPos[1] + drawGroup.mReferenceCoord[1];
 					pVertexDst[vtxIdx].uv.x		= (static_cast<float>(pVertexSrc[vtxIdx].mUV[0]) * (kUVRangeMax - kUVRangeMin)) / static_cast<float>(0xFFFF) + kUVRangeMin;
 					pVertexDst[vtxIdx].uv.y		= (static_cast<float>(pVertexSrc[vtxIdx].mUV[1]) * (kUVRangeMax - kUVRangeMin)) / static_cast<float>(0xFFFF) + kUVRangeMin;
-					const uint32_t Color 		= pVertexSrc[vtxIdx].mColor;
+					const uint32_t Color		= pVertexSrc[vtxIdx].mColor;
 					uint32_t R					= (Color >> mRGBA32_R_Shift) & 0xFF;
 					uint32_t G					= (Color >> mRGBA32_G_Shift) & 0xFF;
 					uint32_t B					= (Color >> mRGBA32_B_Shift) & 0xFF;
@@ -467,7 +505,7 @@ void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame
 				pCommandDst[drawIdx].UserCallbackData	= nullptr;
 				pCommandDst[drawIdx].TexRef._TexID		= NetImgui::Internal::ConvertFromClientTexID(pDrawSrc[drawIdx].mClientTexId);
 			}
-	
+
 			pIndexDst		+= drawGroup.mIndiceCount;
 			pVertexDst		+= drawGroup.mVerticeCount;
 			pCommandDst		+= drawGroup.mDrawCount;
@@ -494,9 +532,9 @@ NetImgui::Internal::CmdClipboard* Client::TakePendingClipboard()
 
 //=================================================================================================
 // Capture current received Dear ImGui input, and forward it to the active client
-// Note:	Even if a client is not focused, we are still sending it the mouse position, 
+// Note:	Even if a client is not focused, we are still sending it the mouse position,
 //			so it can update its UI.
-// Note:	Sending an input command, will trigger a redraw on the client, 
+// Note:	Sending an input command, will trigger a redraw on the client,
 //			which we receive on the server afterward
 //=================================================================================================
 void Client::CaptureImguiInput()
@@ -516,7 +554,7 @@ void Client::CaptureImguiInput()
 			mMouseWheelPos[1] += io.MouseWheelH;
 		}
 
-		// Update persistent mouse status	
+		// Update persistent mouse status
 		if( ImGui::IsMousePosValid(&io.MousePos)){
 			mMousePos[0] = io.MousePos.x - ImGui::GetCursorScreenPos().x;
 			mMousePos[1] = io.MousePos.y - ImGui::GetCursorScreenPos().y;
@@ -527,7 +565,7 @@ void Client::CaptureImguiInput()
 	// When client refresh drops too much, take into consideration the lenght of the Server frame, to evaluate if we should update or not
 	bool wasActive		= mbIsActive;
 	mbIsActive			= ImGui::IsWindowFocused();
-	float clientFPS		= !mbIsVisible 	? 0.f 
+	float clientFPS		= !mbIsVisible	? 0.f
 						: !mbIsActive	? NetImguiServer::Config::Server::sRefreshFPSInactive
 										: NetImguiServer::Config::Server::sRefreshFPSActive;
 	float elapsedMs		= static_cast<float>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - mLastUpdateTime).count()) / 1000.f;
@@ -557,9 +595,9 @@ void Client::CaptureImguiInput()
 
 	if( config.mDPIScaleEnabled )
 	{
-		float scale = ImGui::GetMainViewport()->DpiScale;
-		scale		= scale > 1.f ? scale : 1.f;
-		pNewInput->mFontDPIScaling = 1.f + (scale - 1.f) * NetImguiServer::Config::Server::sDPIScaleRatio;
+		float scale					= ImGui::GetMainViewport()->DpiScale;
+		scale						= scale > 1.f ? scale : 1.f;
+		pNewInput->mFontDPIScaling	= 1.f + (scale - 1.f) * NetImguiServer::Config::Server::sDPIScaleRatio;
 	}
 
 	mbCompressionSkipOncePending	= false;
@@ -568,7 +606,7 @@ void Client::CaptureImguiInput()
 	{
 		// Mouse Buttons Inputs
 		// If Dear ImGui Update this enum, must also adjust our enum copy
-		static_assert(	static_cast<int>(NetImgui::Internal::CmdInput::NetImguiMouseButton::ImGuiMouseButton_COUNT) == 
+		static_assert(	static_cast<int>(NetImgui::Internal::CmdInput::NetImguiMouseButton::ImGuiMouseButton_COUNT) ==
 						static_cast<int>(ImGuiMouseButton_::ImGuiMouseButton_COUNT), "Update the NetImgui enum to match the updated Dear ImGui enum");
 		pNewInput->mMouseDownMask = 0;
 		pNewInput->mMouseDownMask |= ImGui::IsMouseDown(ImGuiMouseButton_::ImGuiMouseButton_Left)	? 1<<NetImgui::Internal::CmdInput::ImGuiMouseButton_Left : 0;
@@ -578,7 +616,7 @@ void Client::CaptureImguiInput()
 		pNewInput->mMouseDownMask |= ImGui::IsMouseDown(4)											? 1<<NetImgui::Internal::CmdInput::ImGuiMouseButton_Extra2 : 0;
 
 		// Keyboard / Gamepads Inputs
-		// If Dear ImGui Update their enum, must also adjust our enum copy, 
+		// If Dear ImGui Update their enum, must also adjust our enum copy,
 		// so adding a few check to detect a change
 		#define EnumKeynameTest(KEYNAME) static_cast<int>(NetImgui::Internal::CmdInput::NetImguiKeys::KEYNAME) == static_cast<int>(ImGuiKey::KEYNAME-ImGuiKey::ImGuiKey_NamedKey_BEGIN), "Update the NetImgui enum to match the updated Dear ImGui enum"
 		static_assert(NetImgui::Internal::CmdInput::NetImguiKeys::ImGuiKey_COUNT == (ImGuiKey_NamedKey_END-ImGuiKey_NamedKey_BEGIN), "Update the NetImgui enum to match the updated Dear ImGui enum");
@@ -639,4 +677,4 @@ void Client::CaptureImguiInput()
 	mLastUpdateTime = std::chrono::steady_clock::now();
 }
 
-} } //namespace NetImguiServer { namespace Client
+}} // namespace NetImguiServer { namespace RemoteClient

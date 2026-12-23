@@ -41,7 +41,7 @@ float		Server::sDPIScaleRatio		= 1.f;
 bool		Server::sCompressionEnable	= true;
 float		Server::sFontSize			= 16.f;
 int			Server::sWindowPlacement[4]	= {100, 100, 1280, 1024};
-bool 		Server::sWindowMaximized	= false;
+bool		Server::sWindowMaximized	= false;
 
 //=================================================================================================
 // The user config is created when the main config file is readonly
@@ -112,8 +112,8 @@ Client::Client()
 void Client::SetConfig(const Client& config)
 //=================================================================================================
 {
-	std::lock_guard<std::mutex> guard(gConfigLock);	
-	
+	std::lock_guard<std::mutex> guard(gConfigLock);
+
 	// Only allow 1 transient connection per host and port, to keep things clean
 	for(int i=0; config.IsTransient() && i<gConfigList.size(); ++i)
 	{
@@ -121,7 +121,7 @@ void Client::SetConfig(const Client& config)
 		{
 			NetImgui::Internal::netImguiDelete(gConfigList[i]);
 			gConfigList.erase(&gConfigList[i]);
-		}	
+		}
 	}
 
 	int index = FindClientIndex(config.mRuntimeID);
@@ -132,7 +132,7 @@ void Client::SetConfig(const Client& config)
 		gConfigList.push_back( NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>());
 	}
 
-	// Update the entry	
+	// Update the entry
 	*gConfigList[index] = config;
 	gConfigList[index]->mRuntimeID = (config.mRuntimeID == kInvalidRuntimeID ? gRuntimeID++ : config.mRuntimeID);
 }
@@ -215,8 +215,8 @@ void Client::SetProperty_ConnectAuto(uint32_t configID, bool value)
 	std::lock_guard<std::mutex> guard(gConfigLock);
 	int index = FindClientIndex(configID);
 	if (index != -1){
-		gConfigList[index]->mConnectAuto = value;
-		gConfigList[index]->mConnectAutoSuspended = false;
+		gConfigList[index]->mConnectAuto			= value;
+		gConfigList[index]->mConnectAutoSuspended	= false;
 	}
 }
 
@@ -227,8 +227,8 @@ void Client::SetProperty_ConnectRequest(uint32_t configID, bool value, bool forc
 	std::lock_guard<std::mutex> guard(gConfigLock);
 	int index = FindClientIndex(configID);
 	if (index != -1){
-		gConfigList[index]->mConnectRequest 	= value && !force;
-		gConfigList[index]->mConnectForce 		= value && force;
+		gConfigList[index]->mConnectRequest		= value && !force;
+		gConfigList[index]->mConnectForce		= value && force;
 		gConfigList[index]->mConnectLastTime	= std::chrono::steady_clock::now();
 		if (value){
 			gConfigList[index]->mConnectAutoSuspended = false;
@@ -251,7 +251,7 @@ void Client::SetProperty_ConnectAutoSuspended(uint32_t configID, bool value)
 //=================================================================================================
 bool Client::ShouldSave(eConfigType fileConfigType) const
 //=================================================================================================
-{ 
+{
 	return mConfigType == fileConfigType || mConfigType == eConfigType::Pending;
 }
 
@@ -263,12 +263,12 @@ void Client::SaveAll()
 	std::ofstream localFile(GetConfigFilename(eConfigType::Local));
 	bool localIsWritable = localFile.is_open();
 	localFile.close();
-	
+
 	std::ifstream local2ndFileExist(GetConfigFilename(eConfigType::Local2nd));
-	bool local2ndExist		= local2ndFileExist.is_open() ;
+	bool local2ndExist		= local2ndFileExist.is_open();
 	bool local2ndIsWritable = false;
 	local2ndFileExist.close();
-	
+
 	// Try saving into default config file
 	SaveConfigFile(eConfigType::Local, localIsWritable);
 	// And then in 2nd workingdir user file when 1st one is read only
@@ -288,7 +288,7 @@ void Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings
 {
 	nlohmann::json configRoot;
 	configRoot[kConfigField_Version]	= eVersion::_Latest;
-	configRoot[kConfigField_Note]		= configFileType == eConfigType::Local	? "NetImgui Server's list of Clients (Using JSON format) Local File." 
+	configRoot[kConfigField_Note]		= configFileType == eConfigType::Local	? "NetImgui Server's list of Clients (Using JSON format) Local File."
 										: configFileType == eConfigType::Local	? "NetImgui Server's list of Clients (Using JSON format) 2nd Local File."
 																				: "NetImgui Server's list of Clients (Using JSON format) Shared File.";
 	if( writeServerSettings ){
@@ -312,16 +312,15 @@ void Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings
 		if (pConfig && pConfig->ShouldSave(configFileType))
 		{
 			auto& config = configRoot[kConfigField_Configs][clientToSaveCount++] = nullptr;
-			config[kConfigField_Name] = pConfig->mClientName;
-			config[kConfigField_Hostname] = pConfig->mHostName;
-			config[kConfigField_Hostport] = pConfig->mHostPort;
-			config[kConfigField_AutoConnect] = pConfig->mConnectAuto;
-			config[kConfigField_BlockTakeover] = pConfig->mBlockTakeover;
-			config[kConfigField_DPIScaleEnabled] = pConfig->mDPIScaleEnabled;
+			config[kConfigField_Name]				= pConfig->mClientName;
+			config[kConfigField_Hostname]			= pConfig->mHostName;
+			config[kConfigField_Hostport]			= pConfig->mHostPort;
+			config[kConfigField_AutoConnect]		= pConfig->mConnectAuto;
+			config[kConfigField_BlockTakeover]		= pConfig->mBlockTakeover;
+			config[kConfigField_DPIScaleEnabled]	= pConfig->mDPIScaleEnabled;
 		}
 	}
 
-	
 	std::ofstream outputFile(GetConfigFilename(configFileType));
 	if (outputFile.is_open()){
 		outputFile << configRoot.dump(4);
@@ -359,26 +358,26 @@ void Client::LoadConfigFile(eConfigType configFileType)
 
 	configRoot = nlohmann::json::parse(inputFile, nullptr, false);
 	inputFile.close();
-	
+
 	std::ofstream outputFile(filename, std::ios_base::app);
 	bool isWritable = outputFile.is_open() && !outputFile.eof();
 	outputFile.close();
 
-	uint32_t configVersion		= GetPropertyValue(configRoot, kConfigField_Version,				0u);
-	Server::sPort				= GetPropertyValue(configRoot, kConfigField_ServerPort,				NetImgui::kDefaultServerPort);
-	Server::sRefreshFPSActive	= GetPropertyValue(configRoot, kConfigField_ServerRefreshActive,	Server::sRefreshFPSActive);
-	Server::sRefreshFPSInactive	= GetPropertyValue(configRoot, kConfigField_ServerRefreshInactive,	Server::sRefreshFPSInactive);
-	Server::sDPIScaleRatio		= GetPropertyValue(configRoot, kConfigField_ServerDPIScaleRatio,	Server::sDPIScaleRatio);
-	Server::sCompressionEnable	= GetPropertyValue(configRoot, kConfigField_ServerCompressionEnable,Server::sCompressionEnable);
-	Server::sFontSize			= GetPropertyValue(configRoot, kConfigField_ServerFontSize,			Server::sFontSize);
-	Server::sWindowPlacement[0] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementX, Server::sWindowPlacement[0]);
-	Server::sWindowPlacement[1] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementY, Server::sWindowPlacement[1]);
-	Server::sWindowPlacement[2] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementW, Server::sWindowPlacement[2]);
-	Server::sWindowPlacement[3] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementH, Server::sWindowPlacement[3]);
-	Server::sWindowMaximized 	= GetPropertyValue(configRoot, kConfigField_ServerWindowMaximized,	Server::sWindowMaximized);
+	uint32_t configVersion		= GetPropertyValue(configRoot, kConfigField_Version,						0u);
+	Server::sPort				= GetPropertyValue(configRoot, kConfigField_ServerPort,						NetImgui::kDefaultServerPort);
+	Server::sRefreshFPSActive	= GetPropertyValue(configRoot, kConfigField_ServerRefreshActive,			Server::sRefreshFPSActive);
+	Server::sRefreshFPSInactive	= GetPropertyValue(configRoot, kConfigField_ServerRefreshInactive,			Server::sRefreshFPSInactive);
+	Server::sDPIScaleRatio		= GetPropertyValue(configRoot, kConfigField_ServerDPIScaleRatio,			Server::sDPIScaleRatio);
+	Server::sCompressionEnable	= GetPropertyValue(configRoot, kConfigField_ServerCompressionEnable,		Server::sCompressionEnable);
+	Server::sFontSize			= GetPropertyValue(configRoot, kConfigField_ServerFontSize,					Server::sFontSize);
+	Server::sWindowPlacement[0] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementX,			Server::sWindowPlacement[0]);
+	Server::sWindowPlacement[1] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementY,			Server::sWindowPlacement[1]);
+	Server::sWindowPlacement[2] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementW,			Server::sWindowPlacement[2]);
+	Server::sWindowPlacement[3] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementH,			Server::sWindowPlacement[3]);
+	Server::sWindowMaximized	= GetPropertyValue(configRoot, kConfigField_ServerWindowMaximized,			Server::sWindowMaximized);
 
 	if( configVersion >= static_cast<uint32_t>(eVersion::Initial) )
-	{	
+	{
 		for(const auto& config : configRoot[kConfigField_Configs] )
 		{
 			gConfigList.push_back(NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>());
@@ -387,7 +386,7 @@ void Client::LoadConfigFile(eConfigType configFileType)
 
 			if( config.find(kConfigField_Name) != config.end() )
 				NetImgui::Internal::StringCopy(pConfig->mClientName, config[kConfigField_Name].get<std::string>().c_str());
-				
+
 			if( config.find(kConfigField_Hostname) != config.end() )
 				NetImgui::Internal::StringCopy(pConfig->mHostName, config[kConfigField_Hostname].get<std::string>().c_str());
 

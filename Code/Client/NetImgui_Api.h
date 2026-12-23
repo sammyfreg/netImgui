@@ -4,13 +4,12 @@
 //! @Name		: NetImgui
 //=================================================================================================
 //! @author		: Sammy Fatnassi
-//! @date		: 2026/11/29
-//!	@version	: v1.13.4
+//! @date		: 2026/12/23
+//! @version	: v1.13.5
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.4"	// Improvement to threading & coms
-#define NETIMGUI_VERSION_NUM	11304
-
+#define NETIMGUI_VERSION		"1.13.5"	// Many PRs from 'dracine-ubisoft' integrated to engine, with API additions
+#define NETIMGUI_VERSION_NUM	11305
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include
@@ -25,12 +24,12 @@
 	#pragma clang diagnostic ignored "-Wpadded"
 	// NetImgui_Api.h Warning(s)
 	#pragma clang diagnostic ignored "-Wzero-as-null-pointer-constant"	// Not using nullptr in case this file is used in pre C++11
-#elif defined(_MSC_VER) 
+#elif defined(_MSC_VER)
 	#pragma warning	(push)
 	// ImGui.h warnings(s)
 	#pragma warning (disable: 4514)		// 'xxx': unreferenced inline function has been removed
 	#pragma warning (disable: 4710)		// 'xxx': function not inlined
-	#pragma warning (disable: 4820)		// 'xxx': 'yyy' bytes padding added after data member 'zzz'	
+	#pragma warning (disable: 4820)		// 'xxx': 'yyy' bytes padding added after data member 'zzz'
 	#pragma warning (disable: 5045)		// Compiler will insert Spectre mitigation for memory load if /Qspectre switch specified
 #endif
 
@@ -48,21 +47,21 @@
 #endif
 
 //-------------------------------------------------------------------------------------------------
-// If 'NETIMGUI_ENABLED' hasn't been defined yet (in project settings or NetImgui_Config.h') 
+// If 'NETIMGUI_ENABLED' hasn't been defined yet (in project settings or NetImgui_Config.h')
 // we define this library as 'Disabled'
 //-------------------------------------------------------------------------------------------------
 #ifndef NETIMGUI_ENABLED
-	#define NETIMGUI_ENABLED 					0
+	#define NETIMGUI_ENABLED					0
 #endif
 
 //-------------------------------------------------------------------------------------------------
 // NetImgui needs to detect Dear ImGui to be active, otherwise we disable it
-// When including this header, make sure imgui.h is included first 
+// When including this header, make sure imgui.h is included first
 // (either always included in NetImgui_config.h or have it included after Imgui.h in your cpp)
 //-------------------------------------------------------------------------------------------------
 #if !defined(IMGUI_VERSION) || defined(IMGUI_DISABLE)
 	#undef	NETIMGUI_ENABLED
-	#define NETIMGUI_ENABLED 					0
+	#define NETIMGUI_ENABLED					0
 #endif
 
 //-------------------------------------------------------------------------------------------------
@@ -70,19 +69,18 @@
 // At the moment, meant to always be active on recent Dear Imgui version (1.92+)
 //-------------------------------------------------------------------------------------------------
 #ifndef NETIMGUI_IMGUI_TEXTURES_ENABLED
-#ifdef IMGUI_HAS_TEXTURES
-	#define NETIMGUI_IMGUI_TEXTURES_ENABLED		1
-#else
-	#define NETIMGUI_IMGUI_TEXTURES_ENABLED		0
-#endif
+	#ifdef IMGUI_HAS_TEXTURES
+		#define NETIMGUI_IMGUI_TEXTURES_ENABLED	1
+	#else
+		#define NETIMGUI_IMGUI_TEXTURES_ENABLED	0
+	#endif
 #endif
 
 #if defined(IMGUI_HAS_VIEWPORT) && (IMGUI_VERSION_NUM >= 19200)
-	#define NETIMGUI_HAS_VIEWPORT_DPI 1
+	#define NETIMGUI_HAS_VIEWPORT_DPI			1
 #else
-	#define NETIMGUI_HAS_VIEWPORT_DPI 0
+	#define NETIMGUI_HAS_VIEWPORT_DPI			0
 #endif
-
 
 #if NETIMGUI_ENABLED
 
@@ -96,7 +94,7 @@
 // Prepended to functions signature, for dll export/import
 //-------------------------------------------------------------------------------------------------
 #ifndef NETIMGUI_API
-	#define NETIMGUI_API						IMGUI_API	// Use same value as defined by Dear ImGui by default 
+	#define NETIMGUI_API						IMGUI_API	// Use same value as defined by Dear ImGui by default
 #endif
 
 //-------------------------------------------------------------------------------------------------
@@ -110,8 +108,8 @@
 //-------------------------------------------------------------------------------------------------
 // Enable Dear ImGui Callbacks support for BeginFrame/Render automatic interception.
 // Note:	Avoid having to replace ImGui::BeginFrame/ImGui::Render with in library user code, by
-//			'NetImgui::NewFrame/NetImgui::EndFrame'. But prevent benefit of skipping frame draw 
-//			when unneeded, that 'NetImgui::NewFrame' can provide. 
+//			'NetImgui::NewFrame/NetImgui::EndFrame'. But prevent benefit of skipping frame draw
+//			when unneeded, that 'NetImgui::NewFrame' can provide.
 //			For more info, consult 'SampleNewFrame.cpp'.
 //			Needs Dear ImGui 1.81+
 //-------------------------------------------------------------------------------------------------
@@ -119,8 +117,8 @@
 	#define NETIMGUI_IMGUI_CALLBACK_ENABLED		(IMGUI_VERSION_NUM >= 18100)	// Not supported pre Dear ImGui 1.81
 #endif
 
-namespace NetImgui 
-{ 
+namespace NetImgui
+{
 
 //=================================================================================================
 // List of texture format supported
@@ -129,16 +127,15 @@ enum eTexFormat {
 	// Match Dear Imgui 1.92 'ImTextureFormat'
 	kTexFmtRGBA8,
 	kTexFmtA8,
-	
-	
+
 	// Support of 'user defined' texture format.
-	// Implementation must be added on both client and Server code. 
+	// Implementation must be added on both client and Server code.
 	// Search for TEXTURE_CUSTOM_SAMPLE for example implementation.
 	kTexFmtCustom,
-	
+
 	//
 	kTexFmt_Count,
-	kTexFmt_Invalid=kTexFmt_Count 
+	kTexFmt_Invalid	= kTexFmt_Count
 };
 
 //=================================================================================================
@@ -170,12 +167,12 @@ NETIMGUI_API	bool				Startup(void);
 NETIMGUI_API	void				Shutdown();
 
 //=================================================================================================
-// Establish a connection between the NetImgui server application and this client. 
+// Establish a connection between the NetImgui server application and this client.
 //
 // Can connect with NetImgui Server application by either reaching it directly
 // using 'ConnectToApp' or waiting for Server to reach us after Client called 'ConnectFromApp'.
 //
-// Note:	Start a new communication thread using std::Thread by default, but can receive custom 
+// Note:	Start a new communication thread using std::Thread by default, but can receive custom
 //			thread start function instead (Look at ClientExample 'CustomCommunicationThread').
 //-------------------------------------------------------------------------------------------------
 // clientName			: Client name displayed in the Server's clients list
@@ -204,14 +201,14 @@ NETIMGUI_API	void				Disconnect(void);
 NETIMGUI_API	bool				IsConnected(void);
 
 //=================================================================================================
-// True if connection request is waiting to be completed. For example, while waiting for  
+// True if connection request is waiting to be completed. For example, while waiting for
 // Server to reach ud after having called 'ConnectFromApp()'
 //=================================================================================================
 NETIMGUI_API	bool				IsConnectionPending(void);
 
 //=================================================================================================
-// True when Dear ImGui is currently expecting draw commands 
-// This means that we are between NewFrame() and EndFrame() 
+// True when Dear ImGui is currently expecting draw commands
+// This means that we are between NewFrame() and EndFrame()
 //=================================================================================================
 NETIMGUI_API	bool				IsDrawing(void);
 
@@ -237,7 +234,7 @@ NETIMGUI_API	void				SendDataTexture(const ImTextureRef& textureRef, void* pData
 
 //=================================================================================================
 // Start a new Imgui Frame and wait for Draws commands, using ImContext that was active on connect.
-// Returns true if we are awaiting a new ImGui frame. 
+// Returns true if we are awaiting a new ImGui frame.
 //
 // All ImGui drawing should be skipped when return is false.
 //
@@ -248,7 +245,7 @@ NETIMGUI_API	void				SendDataTexture(const ImTextureRef& textureRef, void* pData
 //		 and this function will always call 'ImGui::NewFrame()' internally and return true
 //
 // Note: With Dear ImGui 1.81+, you can keep using the ImGui::BeginFrame()/Imgui::Render()
-//		 without having to use NetImgui::NewFrame()/NetImgui::EndFrame() 
+//		 without having to use NetImgui::NewFrame()/NetImgui::EndFrame()
 //		 (unless wanting to support frame skip)
 //=================================================================================================
 NETIMGUI_API	bool				NewFrame(bool bSupportFrameSkip=false);
@@ -268,7 +265,7 @@ NETIMGUI_API	ImGuiContext*		GetContext();
 // Note: If no TextureID is specified, will use the default server texture
 //=================================================================================================
 NETIMGUI_API	void				SetBackground(const ImVec4& bgColor);
-NETIMGUI_API	void				SetBackground(const ImVec4& bgColor, const ImVec4& textureTint );
+NETIMGUI_API	void				SetBackground(const ImVec4& bgColor, const ImVec4& textureTint);
 NETIMGUI_API	void				SetBackground(const ImVec4& bgColor, const ImVec4& textureTint, ImTextureID bgTextureID);
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
 NETIMGUI_API	void				SetBackground(const ImVec4& bgColor, const ImVec4& textureTint, const ImTextureRef& bgTextureRef);
@@ -280,7 +277,7 @@ NETIMGUI_API	void				SetBackground(const ImVec4& bgColor, const ImVec4& textureT
 NETIMGUI_API	void				SetCompressionMode(eCompressionMode eMode);
 NETIMGUI_API	eCompressionMode	GetCompressionMode();
 
-  //=================================================================================================
+//=================================================================================================
 // Change the client name displayed by the NetImguiServer, also while connected
 //=================================================================================================
 NETIMGUI_API	void				SetClientName(const char* clientName);
@@ -294,6 +291,8 @@ NETIMGUI_API	const char*			GetServerName(void);
 // Ask the NetImguiServer to select this client's window when it connects
 //=================================================================================================
 NETIMGUI_API	void				SetFocusOnConnect(bool focusOnConnect);
+
+//=================================================================================================
 // Send the keyboard input received from the NetImguiServer to the application first
 // Note: Lets the application route keys through its own input system instead of ImGuiIO.
 //		 Call after 'Startup()'. A null function keeps the default ImGuiIO behavior.
@@ -330,6 +329,6 @@ NETIMGUI_API	uint32_t			GetTexture_BytePerImage	(eTexFormat eFormat, uint32_t pi
 //-------------------------------------------------------------------------------------------------
 #if defined (__clang__)
 	#pragma clang diagnostic pop
-#elif defined(_MSC_VER) 
+#elif defined(_MSC_VER)
 	#pragma warning	(pop)
 #endif

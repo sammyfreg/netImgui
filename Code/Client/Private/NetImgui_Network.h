@@ -19,4 +19,4 @@ bool		DataReceivePending	(SocketInfo* pClientSocket);								// True if some new
 void		DataReceive			(SocketInfo* pClientSocket, PendingCom& PendingComRcv);		// Try reading X amount of bytes from remote connection, but can fall short.
 void		DataSend			(SocketInfo* pClientSocket, PendingCom& PendingComSend);	// Try sending X amount of bytes to remote connection, but can fall short.
 
-}}} //namespace NetImgui::Internal::Network
+}}} // namespace NetImgui::Internal::Network

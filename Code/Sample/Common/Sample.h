@@ -28,7 +28,7 @@ protected:
 	void						Draw_Connect();									//!< Display UI for initiating a connection to the remote NetImgui server application
 	const char*					mSampleName					= nullptr;			//!< Name displayed in the Main Menu bar (must receive string pointer in constructor that remains valid)
 	bool						mbShowDemoWindow			= !NETIMGUI_ENABLED;//!< If we should show the Dear ImGui demo window
-	
+
 #if NETIMGUI_ENABLED
 	NetImgui::ThreadFunctPtr	mCallback_ThreadLaunch		= nullptr;			//!< [Optional] Thread launcher callback assigned on NetImgui connection. Used to start a new thread for coms with NetImgui server
 	char						mConnect_HostnameServer[128]= {"localhost"};	//!< IP/Hostname used to send a connection request when when trying to reach the server
@@ -36,6 +36,7 @@ protected:
 	int							mConnect_PortClient			= 0;				//!< Port opened when waiting for a server connection request
 #endif
 };
+
 }; // namespace Sample
 
 Sample::Base& GetSample(); // Each Sample must implement this function and return a valid sample object

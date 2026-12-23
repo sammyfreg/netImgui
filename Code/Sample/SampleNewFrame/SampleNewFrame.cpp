@@ -1,7 +1,7 @@
 //=================================================================================================
 // SAMPLE NEW FRAME
 //-------------------------------------------------------------------------------------------------
-// Example of handling frame skipping. 
+// Example of handling frame skipping.
 // When connected to NetImgui Server, we don't need to refresh the ImGui content every frame.
 // If your program can handle skipping drawing, saves CPU cycles when no refresh is expected.
 //=================================================================================================
@@ -23,7 +23,7 @@ protected:
 	void				Draw_Content();
 	ImDrawData*			Draw_ModeOnDemand();
 	ImDrawData*			Draw_ModeAlways();
-	
+
 	eDrawUpdateMode		mFrameRefreshMode	= eDrawUpdateMode::Always;
 	uint32_t			mFrameDrawnCount	= 0;
 	uint32_t			mFrameSkippedCount	= 0;
@@ -40,7 +40,7 @@ Sample::Base& GetSample()
 }
 
 //=================================================================================================
-// Imgui content 
+// Imgui content
 //=================================================================================================
 void SampleNewFrame::Draw_Content()
 {
@@ -60,17 +60,17 @@ void SampleNewFrame::Draw_Content()
 
 		ImGui::NewLine();
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Frame Refresh Mode :");		
+		ImGui::TextUnformatted("Frame Refresh Mode :");
 		ImGui::SameLine();	bModeChanged |= ImGui::RadioButton("Always", reinterpret_cast<int*>(&mFrameRefreshMode), static_cast<int>(eDrawUpdateMode::Always));
 		ImGui::SameLine();	bModeChanged |= ImGui::RadioButton("On Demand", reinterpret_cast<int*>(&mFrameRefreshMode), static_cast<int>(eDrawUpdateMode::OnDemand));
 		if( bModeChanged )
 			mFrameDrawnCount = mFrameSkippedCount = 0;
-		
+
 		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f,0.75f,0.75f,1.f));
-		ImGui::TextWrapped( NetImgui::IsDrawingRemote()	? "Note: The ratio of frames skipped depends on the 'Refresh Rate' configured in the Server's settings." 
+		ImGui::TextWrapped( NetImgui::IsDrawingRemote()	? "Note: The ratio of frames skipped depends on the 'Refresh Rate' configured in the Server's settings."
 														: "Note: Frame skipping only happen when drawing for remote connection.");
 		ImGui::PopStyleColor();
-	
+
 		ImGui::NewLine();
 		ImGui::Text("Draw Count: %i", mFrameDrawnCount);
 		ImGui::Text("Skip Count: %i", mFrameSkippedCount);
@@ -87,14 +87,14 @@ ImDrawData* SampleNewFrame::Draw_ModeAlways()
 {
 	//---------------------------------------------------------------------------------------------
 	// (1) Start a new Frame
-	// If your codebase doesn't handle skipping drawing the menu for some frame 
+	// If your codebase doesn't handle skipping drawing the menu for some frame
 	// (either by not calling your Imgui
 	//---------------------------------------------------------------------------------------------
 	NetImgui::NewFrame(false);
 
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// (2) Draw ImGui Content
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	Draw_Content();
 
 	//---------------------------------------------------------------------------------------------
@@ -105,63 +105,61 @@ ImDrawData* SampleNewFrame::Draw_ModeAlways()
 	mFrameDrawnCount++;
 
 	//---------------------------------------------------------------------------------------------
-	// (4) Forward to drawing data our local renderer when not connected or 
-	//	connected and wanting to mirror the remote content. 
+	// (4) Forward to drawing data our local renderer when not connected or
+	//	connected and wanting to mirror the remote content.
 	//---------------------------------------------------------------------------------------------
 	return !NetImgui::IsConnected() ? ImGui::GetDrawData() : nullptr;
 }
 
-//=============================================================================================
+//=================================================================================================
 // With Frame skip support
-// This code path handle not rendering a frame when not needed. netImgui doesn't require 
+// This code path handle not rendering a frame when not needed. netImgui doesn't require
 // redrawing every frame.
-//=============================================================================================
+//=================================================================================================
 ImDrawData* SampleNewFrame::Draw_ModeOnDemand()
 {
 	//---------------------------------------------------------------------------------------------
 	// (1) Start a new Frame
 	// When 'NewFrame' returns false, we should skip drawing this frame
 	// Note 1 : Key point is using the 'NewFrame()' return value to decide when to skip drawing
-	// Note 2 : Instead of relying on 'NewFrame()' return value, 'IsDrawing()' can be queried 
+	// Note 2 : Instead of relying on 'NewFrame()' return value, 'IsDrawing()' can be queried
 	// Note 3 : Frame skipping only happens when remote drawing
 	// Note 4 : To enable this, we explicitly call NetImgui::NewFrame/EndFrame() instead of
 	//			relying on ImGui::NewFrame/Render interception by NetImgui.
 	//---------------------------------------------------------------------------------------------
 	if (NetImgui::NewFrame(true))
-	{		
+	{
 		//-----------------------------------------------------------------------------------------
 		// (2) Draw ImGui Content
-		//-----------------------------------------------------------------------------------------		
+		//-----------------------------------------------------------------------------------------
 		Draw_Content();
 
-		//---------------------------------------------------------------------------------------------
+		//-----------------------------------------------------------------------------------------
 		// (3) Finish the frame, preparing the drawing data and...
 		// (3a) Send the data to the netImGui server when connected
-		//---------------------------------------------------------------------------------------------
+		//-----------------------------------------------------------------------------------------
 		NetImgui::EndFrame();
 
-		//---------------------------------------------------------------------------------------------
-		// (4) Forward to drawing data our local renderer when not connected or 
-		//	connected and wanting to mirror the remote content. 
-		//---------------------------------------------------------------------------------------------
+		//-----------------------------------------------------------------------------------------
+		// (4) Forward to drawing data our local renderer when not connected or
+		//	connected and wanting to mirror the remote content.
+		//-----------------------------------------------------------------------------------------
 		mFrameDrawnCount++;
 		return !NetImgui::IsConnected() ? ImGui::GetDrawData() : nullptr;
 	}
-		
+
 	mFrameSkippedCount++;
 	return nullptr;
 }
-
 
 //=================================================================================================
 // Function used by the sample, to draw all ImGui Content
 //=================================================================================================
 void SampleNewFrame::Draw()
-{	
+{
 	switch( mFrameRefreshMode )
 	{
 	case eDrawUpdateMode::Always:	Draw_ModeAlways();
 	case eDrawUpdateMode::OnDemand:	Draw_ModeOnDemand();
 	}
 }
-

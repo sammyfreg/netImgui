@@ -6,19 +6,19 @@
 namespace NetImgui { namespace Internal
 {
 
-template <typename TType, typename... Args> 
+template <typename TType, typename... Args>
 TType* netImguiNew(Args... args)
 {
 	return new( ImGui::MemAlloc(sizeof(TType)) ) TType(args...);
 }
 
-template <typename TType> 
+template <typename TType>
 TType* netImguiSizedNew(size_t placementSize)
 {
 	return new( ImGui::MemAlloc(placementSize > sizeof(TType) ? placementSize : sizeof(TType)) ) TType();
 }
 
-template <typename TType> 
+template <typename TType>
 void netImguiDelete(TType* pData)
 {
 	if( pData )
@@ -28,26 +28,26 @@ void netImguiDelete(TType* pData)
 	}
 }
 
-template <typename TType> 
+template <typename TType>
 void netImguiDeleteSafe(TType*& pData)
 {
 	netImguiDelete(pData);
 	pData = nullptr;
 }
 
-//=============================================================================
+//=================================================================================================
 // Acquire ownership of the resource
-//=============================================================================
+//=================================================================================================
 template <typename TType>
 TType* ExchangePtr<TType>::Release()
 {
 	return mpData.exchange(nullptr);
 }
 
-//-----------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
 // Take ownership of the provided data.
 // If there's a previous unclaimed pointer to some data, release it
-//-----------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
 template <typename TType>
 void ExchangePtr<TType>::Assign(TType*& pNewData)
 {
@@ -63,14 +63,14 @@ void ExchangePtr<TType>::Free()
 }
 
 template <typename TType>
-ExchangePtr<TType>::~ExchangePtr()	
-{ 
+ExchangePtr<TType>::~ExchangePtr()
+{
 	Free();
 }
 
-//=============================================================================
-//
-//=============================================================================
+//=================================================================================================
+// Store either a pointer or an offset from itself (allowing serialization)
+//=================================================================================================
 template <typename TType>
 OffsetPointer<TType>::OffsetPointer()
 : mOffset(0)
@@ -191,10 +191,10 @@ const TType& OffsetPointer<TType>::operator[](size_t index)const
 	return mPointer[index];
 }
 
-//=============================================================================
+//=================================================================================================
 template <typename TType, size_t TCount>
 void Ringbuffer<TType,TCount>::AddData(const TType* pData, size_t& count)
-//=============================================================================
+//=================================================================================================
 {
 	size_t i(0);
 	while (i < count && (mPosLast - mPosCur < TCount)) {
@@ -205,12 +205,12 @@ void Ringbuffer<TType,TCount>::AddData(const TType* pData, size_t& count)
 	count = i;
 }
 
-//=============================================================================
+//=================================================================================================
 template <typename TType, size_t TCount>
 bool Ringbuffer<TType,TCount>::ReadData(TType* pData)
-//=============================================================================
+//=================================================================================================
 {
-	if (mPosCur < mPosLast) 
+	if (mPosCur < mPosLast)
 	{
 		*pData = mBuffer[mPosCur % TCount];
 		mPosCur++;
@@ -219,15 +219,14 @@ bool Ringbuffer<TType,TCount>::ReadData(TType* pData)
 	return false;
 }
 
-
-//=============================================================================
+//=================================================================================================
 // The _s string functions are a mess. There's really no way to do this right
 // in a cross-platform way. Best solution I've found is to set just use
 // strncpy, infer the buffer length, and null terminate. Still need to suppress
 // the warning on Windows.
 // See https://randomascii.wordpress.com/2013/04/03/stop-using-strncpy-already/
 // and many other discussions online on the topic.
-//=============================================================================
+//=================================================================================================
 template <size_t charCount>
 void StringCopy(char (&output)[charCount], const char* pSrc, size_t srcCharCount)
 {
@@ -255,11 +254,11 @@ int StringFormat(char(&output)[charCount], char const* const format, ...)
 {
 #if defined(__clang__)
 	#pragma clang diagnostic push
-	#pragma clang diagnostic ignored "-Wformat-nonliteral"	
+	#pragma clang diagnostic ignored "-Wformat-nonliteral"
 #endif
 
 	va_list args;
-    va_start(args, format);
+	va_start(args, format);
 	int w = vsnprintf(output, charCount, format, args);
 	va_end(args);
 	output[charCount - 1] = 0;
@@ -270,8 +269,9 @@ int StringFormat(char(&output)[charCount], char const* const format, ...)
 #endif
 }
 
-//=============================================================================
-//=============================================================================
+//=================================================================================================
+// Integer rounding
+//=================================================================================================
 template <typename IntType>
 IntType DivUp(IntType Value, IntType Denominator)
 {
@@ -287,7 +287,7 @@ IntType RoundUp(IntType Value, IntType Round)
 union TextureCastHelperUnion
 {
 	const void*		TexData;
-	ImTextureID 	TexID;
+	ImTextureID		TexID;
 	ClientTextureID	TexClientID;
 };
 
@@ -315,7 +315,7 @@ ClientTextureID ConvertToClientTexID(const ImTextureRef& textureRef)
 		textureUnion.TexClientID = static_cast<ClientTextureID>(textureRef._TexData->UniqueID);
 	}
 	else{
-		textureUnion.TexID 	= textureRef._TexID;
+		textureUnion.TexID = textureRef._TexID;
 	}
 	return textureUnion.TexClientID;
 }
@@ -328,7 +328,6 @@ ClientTextureID ConvertToClientTexID(ImTextureID textureID)
 	textureUnion.TexClientID	= 0;
 	textureUnion.TexID			= textureID;
 	return textureUnion.TexClientID;
-	
 }
 
 ImTextureID ConvertFromClientTexID(ClientTextureID clientTexID)
@@ -338,4 +337,4 @@ ImTextureID ConvertFromClientTexID(ClientTextureID clientTexID)
 	return textureUnion.TexID;
 }
 
-}} //namespace NetImgui::Internal
+}} // namespace NetImgui::Internal

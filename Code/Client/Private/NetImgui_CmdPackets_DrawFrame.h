@@ -21,7 +21,7 @@ struct ImguiDraw
 	uint32_t		mVtxOffset;		// Drawcall start position in vertices buffer (considered index 0)
 	uint32_t		mIdxOffset;		// Drawcall start position in indices buffer
 	float			mClipRect[4];
-	uint8_t			PADDING[4]={};
+	uint8_t			PADDING[4]	= {};
 };
 
 // Each DearImgui window has its own vertex/index buffers with multiple drawcalls

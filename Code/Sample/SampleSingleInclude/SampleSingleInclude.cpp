@@ -5,14 +5,14 @@
 //
 // Other samples use the 'NetImgui_Api.h' and link against a pre compiled 'NetImgui' library.
 //
-// By defining 'NETIMGUI_IMPLEMENTATION' before '#include <NetImgui_Api.h>', you can tell the 
+// By defining 'NETIMGUI_IMPLEMENTATION' before '#include <NetImgui_Api.h>', you can tell the
 // library to pull all source files needed to compile NetImgui here.
 //
 // It should only be done in 1 source file (to avoid duplicate symbol at link time).
 //
 // Other location can still include 'NetImgui_Api.h', but without using the define
 //
-// Note: Another (more conventional) way of compiling 'NetImgui' with your code, 
+// Note: Another (more conventional) way of compiling 'NetImgui' with your code,
 //		 is to includes its sources file directly in your project. This single header include
 //		 approach was added for potential convenience, minimizing changes to a project, but
 //		 can prevent code change detection in these included files, when compiling.
@@ -27,8 +27,8 @@
 class SampleSingleInclude : public Sample::Base
 {
 public:
-				SampleSingleInclude() : Base("SampleSingleInclude") {}
-virtual void	Draw() override;
+						SampleSingleInclude() : Base("SampleSingleInclude") {}
+	virtual void		Draw() override;
 };
 
 //=================================================================================================
@@ -50,10 +50,10 @@ void SampleSingleInclude::Draw()
 	// (1) Start a new Frame.
 	//---------------------------------------------------------------------------------------------
 	ImGui::NewFrame();
-	
-	//-----------------------------------------------------------------------------------------
-	// (2) Draw ImGui Content 		
-	//-----------------------------------------------------------------------------------------
+
+	//---------------------------------------------------------------------------------------------
+	// (2) Draw ImGui Content
+	//---------------------------------------------------------------------------------------------
 	Base::Draw_Connect(); //Note: Connection to remote server done in there
 
 	ImGui::SetNextWindowPos(ImVec2(32,48), ImGuiCond_Once);

@@ -11,7 +11,7 @@
 
 using namespace NetImgui::Internal;
 
-namespace NetImgui { 
+namespace NetImgui {
 
 static Client::ClientInfo* gpClientInfo = nullptr;
 
@@ -20,8 +20,10 @@ bool ProcessInputData(Client::ClientInfo& client);
 static constexpr std::chrono::milliseconds kWaitSleepDuration(1);
 static constexpr std::chrono::seconds kWaitTimeoutDuration(5);
 
+//=================================================================================================
 // Wait for the communication threads to finish, without burning a core.
 // Returns false when the threads are still active after the timeout.
+//=================================================================================================
 static bool WaitForClientInactive(Client::ClientInfo& client)
 {
 	const std::chrono::steady_clock::time_point timeoutTime = std::chrono::steady_clock::now() + kWaitTimeoutDuration;
@@ -40,7 +42,7 @@ void DefaultStartCommunicationThread(void ComFunctPtr(void*), void* pClient)
 {
 // Visual Studio 2017 generate this warning on std::thread, avoid the warning preventing build
 #if defined(_MSC_VER) && (_MSC_VER < 1920)
-	#pragma warning	(push)		
+	#pragma warning	(push)
 	#pragma warning (disable: 4625)		// 'std::_LaunchPad<_Target>' : copy constructor was implicitly defined as deleted
 	#pragma warning (disable: 4626)		// 'std::_LaunchPad<_Target>' : assignment operator was implicitly defined as deleted
 #endif
@@ -49,9 +51,8 @@ void DefaultStartCommunicationThread(void ComFunctPtr(void*), void* pClient)
 
 #if defined(_MSC_VER) && (_MSC_VER < 1920)
 	#pragma warning	(pop)
-#endif	
+#endif
 }
-
 
 //=================================================================================================
 bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serverPort, ThreadFunctPtr threadFunction, FontCreateFuncPtr FontCreateFunction)
@@ -78,12 +79,12 @@ bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serve
 	client.mOldFontCreationFunction	= FontCreateFunction;
 #endif
 	if (client.mpSocketPending.load() != nullptr)
-	{				
+	{
 		client.ContextInitialize();
 		threadFunction = threadFunction == nullptr ? DefaultStartCommunicationThread : threadFunction;
 		threadFunction(Client::CommunicationsConnect, &client);
 	}
-	
+
 	return client.IsActive();
 }
 
@@ -103,7 +104,7 @@ bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr 
 
 	client.ContextRestore();		// Restore context setting override, after a disconnect
 	client.ContextRemoveHooks();	// Remove hooks callback only when completly disconnected
-	
+
 	StringCopy(client.mName, (clientName == nullptr || clientName[0] == 0 ? "Unnamed" : clientName));
 	client.mpSocketPending			= Network::ListenStart(serverPort);
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
@@ -113,7 +114,7 @@ bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr 
 #endif
 	client.mThreadFunction			= (threadFunction == nullptr) ? DefaultStartCommunicationThread : threadFunction;
 	if (client.mpSocketPending.load() != nullptr)
-	{				
+	{
 		client.ContextInitialize();
 		client.mThreadFunction(Client::CommunicationsHost, &client);
 	}
@@ -126,19 +127,19 @@ void Disconnect(void)
 //=================================================================================================
 {
 	if (!gpClientInfo) return;
-	
+
 	Client::ClientInfo& client	= *gpClientInfo;
 	client.mbDisconnectListen	= true;
 	client.ConnectionTerminate();
 
-	// Wait on 'listening'host' thread to terminate. 
+	// Wait on 'listening'host' thread to terminate.
 	// Listening sockets are non-blocking so the host thread can abort
-	
+
 	const std::chrono::steady_clock::time_point timeoutTime = std::chrono::steady_clock::now() + kWaitTimeoutDuration;
 	while( (client.mbComInitActive || client.IsActive()) && std::chrono::steady_clock::now() < timeoutTime ){
 		std::this_thread::sleep_for(kWaitSleepDuration);
 	}
-	
+
 	Network::SocketInfo* pPendingSocket = client.mpSocketPending.exchange(nullptr);
 	if( pPendingSocket ){
 		Network::Disconnect(pPendingSocket);
@@ -150,7 +151,7 @@ bool IsConnected(void)
 //=================================================================================================
 {
 	if (!gpClientInfo) return false;
-	
+
 	Client::ClientInfo& client = *gpClientInfo;
 
 	// If disconnected in middle of a remote frame drawing,
@@ -163,7 +164,7 @@ bool IsConnectionPending(void)
 //=================================================================================================
 {
 	if (!gpClientInfo) return false;
-	
+
 	Client::ClientInfo& client = *gpClientInfo;
 	return client.IsConnectPending();
 }
@@ -191,18 +192,18 @@ bool IsDrawingRemote(void)
 //=================================================================================================
 bool NewFrame(bool bSupportFrameSkip)
 //=================================================================================================
-{	
+{
 	if (!gpClientInfo || gpClientInfo->mbIsDrawing) return false;
 
-	Client::ClientInfo& client = *gpClientInfo;	
+	Client::ClientInfo& client = *gpClientInfo;
 	ScopedBool scopedInside(client.mbInsideNewEnd, true);
-	
+
 	// ImGui Newframe handled by remote connection settings
 	if( NetImgui::IsConnected() )
-	{		
+	{
 		ImGui::SetCurrentContext(client.mpContext);
 
-		// Save current context settings and override settings to fit our netImgui usage 
+		// Save current context settings and override settings to fit our netImgui usage
 		if (!client.IsContextOverriden() ){
 			client.ContextOverride();
 		}
@@ -212,7 +213,7 @@ bool NewFrame(bool bSupportFrameSkip)
 		auto elapsedCheckMs					= static_cast<float>(std::chrono::duration_cast<std::chrono::microseconds>(elapsedCheck).count()) / 1000.f;
 		auto elapsedDrawMs					= static_cast<float>(std::chrono::duration_cast<std::chrono::microseconds>(elapsedDraw).count()) / 1000.f;
 		client.mLastOutgoingDrawCheckTime	= std::chrono::steady_clock::now();
-		
+
 		// Update input and see if remote netImgui expect a new frame.
 		// Also backup the local settings that will be overriden
 		client.mbValidDrawFrame				= false;
@@ -233,7 +234,7 @@ bool NewFrame(bool bSupportFrameSkip)
 				ImGui::GetIO().Fonts->GetTexDataAsAlpha8(&pPixelData, &width, &height);
 				SendDataTexture(ImGui::GetIO().Fonts->TexID, pPixelData, static_cast<uint16_t>(width), static_cast<uint16_t>(height), eTexFormat::kTexFmtA8);
 			}
-			// No font texture has been sent to the netImgui server, you can either 
+			// No font texture has been sent to the netImgui server, you can either
 			// 1. Leave font data available in ImGui (not call ImGui::ClearTexData) for netImgui to auto send it
 			// 2. Manually call 'NetImgui::SendDataTexture' with font texture data
 			assert(client.mbOldFontUploaded);
@@ -249,12 +250,12 @@ bool NewFrame(bool bSupportFrameSkip)
 
 		// Update current active content with our time
 		ImGui::GetIO().DeltaTime = std::max<float>(1.f / 1000.f, elapsedCheckMs/1000.f);
-		
+
 		// NetImgui isn't waiting for a new frame, try to skip drawing when caller supports it
 		if( !client.mbValidDrawFrame && bSupportFrameSkip )
 		{
 			return false;
-		}	
+		}
 	}
 	// Regular Imgui NewFrame
 	else
@@ -268,7 +269,7 @@ bool NewFrame(bool bSupportFrameSkip)
 		}
 	}
 
-	// A new frame is expected, update the current time of the drawing context, and let Imgui know to prepare a new drawing frame	
+	// A new frame is expected, update the current time of the drawing context, and let Imgui know to prepare a new drawing frame
 	client.mbIsRemoteDrawing	= NetImgui::IsConnected();
 	client.mbIsDrawing			= true;
 
@@ -290,19 +291,19 @@ void EndFrame(void)
 {
 	if (!gpClientInfo) return;
 
-	Client::ClientInfo& client = *gpClientInfo;	
+	Client::ClientInfo& client = *gpClientInfo;
 	ScopedBool scopedInside(client.mbInsideNewEnd, true);
 
 	if ( client.mbIsDrawing  )
 	{
 		// Must be fetched before 'Render'
 		ImGuiMouseCursor Cursor	= ImGui::GetMouseCursor();
-		
+
 		// This function can be called from a 'EndFrame' ImGui hook, in which case no need to call this again
 		if( !client.mbInsideHook ){
 			ImGui::Render();
 		}
-		
+
 		// Detect all DearImgui ImGui managed Textures waiting for updates before backend process them (active on 1.92+)
 		client.ManagedTextureUpdate();
 
@@ -318,7 +319,7 @@ void EndFrame(void)
 			client.mBGSettingSent			= client.mBGSetting;
 			client.mPendingBackgroundOut.Assign(pCmdBackground);
 		}
-		
+
 		if( client.mbIsRemoteDrawing )
 		{
 		#if NETIMGUI_IMGUI_TEXTURES_ENABLED
@@ -336,9 +337,9 @@ void EndFrame(void)
 			}
 			ImGui::GetStyle().FontScaleDpi	= client.mFontSavedScaling;
 		#endif
-			// Restore display size, so we never lose original setting 
+			// Restore display size, so we never lose original setting
 			// that may get updated after initial connection
-			ImGui::GetIO().DisplaySize 		= client.mSavedDisplaySize;
+			ImGui::GetIO().DisplaySize		= client.mSavedDisplaySize;
 		}
 	}
 
@@ -467,8 +468,8 @@ void SetBackground(const ImVec4& bgColor, const ImVec4& textureTint, ImTextureID
 	client.mBGSetting.mTextureTint[3]	= textureTint.w;
 
 	uint64_t texId64(0);
-	reinterpret_cast<ImTextureID*>(&texId64)[0] = bgTextureID;
-	client.mBGSetting.mTextureId		= texId64;
+	reinterpret_cast<ImTextureID*>(&texId64)[0]	= bgTextureID;
+	client.mBGSetting.mTextureId				= texId64;
 }
 
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
@@ -489,12 +490,13 @@ void SetCompressionMode(eCompressionMode eMode)
 	Client::ClientInfo& client		= *gpClientInfo;
 	client.mClientCompressionMode	= static_cast<uint8_t>(eMode);
 }
+
 //=================================================================================================
 eCompressionMode GetCompressionMode()
 //=================================================================================================
 {
 	if (!gpClientInfo) return eCompressionMode::kUseServerSetting;
-	
+
 	Client::ClientInfo& client	= *gpClientInfo;
 	return static_cast<eCompressionMode>(client.mClientCompressionMode);
 }
@@ -528,10 +530,10 @@ const char* GetServerName(void)
 void SetFocusOnConnect(bool focusOnConnect)
 //=================================================================================================
 {
-  if (!gpClientInfo) return;
-  
+	if (!gpClientInfo) return;
+
 	Client::ClientInfo& client	= *gpClientInfo;
-  client.mFocusOnConnect = focusOnConnect;
+	client.mFocusOnConnect		= focusOnConnect;
 }
 
 //=================================================================================================
@@ -551,9 +553,9 @@ bool Startup(void)
 {
 	if (!gpClientInfo)
 	{
-		gpClientInfo = netImguiNew<Client::ClientInfo>();	
+		gpClientInfo = netImguiNew<Client::ClientInfo>();
 	}
-	
+
 	return Network::Startup();
 }
 
@@ -562,14 +564,13 @@ void Shutdown()
 //=================================================================================================
 {
 	if (!gpClientInfo) return;
-	
+
 	Disconnect();
 	WaitForClientInactive(*gpClientInfo);
 	Network::Shutdown();
-	
+
 	netImguiDeleteSafe(gpClientInfo);
 }
-
 
 //=================================================================================================
 ImGuiContext* CloneContext(ImGuiContext* pSourceContext)
@@ -577,21 +578,21 @@ ImGuiContext* CloneContext(ImGuiContext* pSourceContext)
 {
 	// Create a context duplicate
 	ScopedImguiContext scopedSourceCtx(pSourceContext);
-	ImGuiContext* pContextClone = ImGui::CreateContext(ImGui::GetIO().Fonts);
-	ImGuiIO& sourceIO = ImGui::GetIO();
-	ImGuiStyle& sourceStyle = ImGui::GetStyle();
+	ImGuiContext* pContextClone	= ImGui::CreateContext(ImGui::GetIO().Fonts);
+	ImGuiIO& sourceIO			= ImGui::GetIO();
+	ImGuiStyle& sourceStyle		= ImGui::GetStyle();
 	{
 		ScopedImguiContext scopedCloneCtx(pContextClone);
-		ImGuiIO& newIO = ImGui::GetIO();
-		ImGuiStyle& newStyle = ImGui::GetStyle();
+		ImGuiIO& newIO			= ImGui::GetIO();
+		ImGuiStyle& newStyle	= ImGui::GetStyle();
 
-		// Import the style/options settings of current context, into this one	
+		// Import the style/options settings of current context, into this one
 		memcpy(&newStyle, &sourceStyle, sizeof(newStyle));
 		memcpy(&newIO, &sourceIO, sizeof(newIO));
 		//memcpy(newIO.KeyMap, sourceIO.KeyMap, sizeof(newIO.KeyMap));
-		newIO.InputQueueCharacters.Data = nullptr;
-		newIO.InputQueueCharacters.Size = 0;
-		newIO.InputQueueCharacters.Capacity = 0;
+		newIO.InputQueueCharacters.Data		= nullptr;
+		newIO.InputQueueCharacters.Size		= 0;
+		newIO.InputQueueCharacters.Capacity	= 0;
 	}
 	return pContextClone;
 }
@@ -613,12 +614,12 @@ uint8_t GetTexture_BitsPerPixel(eTexFormat eFormat)
 //=================================================================================================
 uint32_t GetTexture_BytePerLine(eTexFormat eFormat, uint32_t pixelWidth)
 //=================================================================================================
-{		
+{
 	uint32_t bitsPerPixel = static_cast<uint32_t>(GetTexture_BitsPerPixel(eFormat));
 	return pixelWidth * bitsPerPixel / 8;
 	//Note: If adding support to BC compression format, have to take into account 4x4 size alignment
 }
-	
+
 //=================================================================================================
 uint32_t GetTexture_BytePerImage(eTexFormat eFormat, uint32_t pixelWidth, uint32_t pixelHeight)
 //=================================================================================================
@@ -627,15 +628,18 @@ uint32_t GetTexture_BytePerImage(eTexFormat eFormat, uint32_t pixelWidth, uint32
 	//Note: If adding support to BC compression format, have to take into account 4x4 size alignement
 }
 
+//=================================================================================================
+// Forward a key status change to Dear ImGui (or to the application callback, when assigned)
+//=================================================================================================
 static inline void AddKeyEvent(const Client::ClientInfo& client, const CmdInput* pCmdInput, CmdInput::NetImguiKeys netimguiKey, ImGuiKey imguiKey)
 {
 	uint32_t valIndex	= netimguiKey/64;
 	uint64_t valMask	= 0x0000000000000001ull << (netimguiKey%64);
 #if IMGUI_VERSION_NUM < 18700
 	IM_UNUSED(client);
-	ImGui::GetIO().KeysDown[imguiKey] = (pCmdInput->mInputDownMask[valIndex] & valMask) != 0;
+	ImGui::GetIO().KeysDown[imguiKey]	= (pCmdInput->mInputDownMask[valIndex] & valMask) != 0;
 #else
-	bool bChanged = (pCmdInput->mInputDownMask[valIndex] ^ client.mPreviousInputState.mInputDownMask[valIndex]) & valMask;
+	bool bChanged						= (pCmdInput->mInputDownMask[valIndex] ^ client.mPreviousInputState.mInputDownMask[valIndex]) & valMask;
 	if( bChanged ){
 		const bool bDown = (pCmdInput->mInputDownMask[valIndex] & valMask) != 0;
 		if( !client.mKeyEventFunction || !client.mKeyEventFunction(imguiKey, bDown) ){
@@ -646,6 +650,9 @@ static inline void AddKeyEvent(const Client::ClientInfo& client, const CmdInput*
 }
 
 #if IMGUI_VERSION_NUM >= 18700
+//=================================================================================================
+// Forward a key modifier status change to Dear ImGui (or to the application callback, when assigned)
+//=================================================================================================
 static inline void AddKeyModEvent(const Client::ClientInfo& client, ImGuiKey imguiMod, bool bDown)
 {
 	if( !client.mKeyEventFunction || !client.mKeyEventFunction(imguiMod, bDown) ){
@@ -654,6 +661,9 @@ static inline void AddKeyModEvent(const Client::ClientInfo& client, ImGuiKey img
 }
 #endif
 
+//=================================================================================================
+// Forward an analog key (gamepad) status change to Dear ImGui
+//=================================================================================================
 static inline void AddKeyAnalogEvent(const Client::ClientInfo& client, const CmdInput* pCmdInput, CmdInput::NetImguiKeys netimguiKey, ImGuiKey imguiKey)
 {
 	uint32_t valIndex	= netimguiKey/64;
@@ -686,7 +696,7 @@ bool ProcessInputData(Client::ClientInfo& client)
 
 	// Update the keyboard/mouse/gamepad inputs
 	CmdInput* pCmdInputNew	= client.mPendingInputIn.Release();
-	bool hasNewInput		= pCmdInputNew != nullptr; 	
+	bool hasNewInput		= pCmdInputNew != nullptr;
 	CmdInput* pCmdInput		= hasNewInput ? pCmdInputNew : client.mpCmdInputPending;
 	ImGuiIO& io				= ImGui::GetIO();
 
@@ -698,7 +708,7 @@ bool ProcessInputData(Client::ClientInfo& client)
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
 		client.mFontServerScale = pCmdInput->mFontDPIScaling;
 #else
-		// User assigned a function callback handling FontScaling, 
+		// User assigned a function callback handling FontScaling,
 		// use it to request a Font update on DPI scaling change on the server
 		if (gpClientInfo->mOldFontCreationFunction != nullptr)
 		{
@@ -745,12 +755,12 @@ bool ProcessInputData(Client::ClientInfo& client)
 		AddInputDown(ImGuiKey_Space)
 		AddInputDown(ImGuiKey_Enter)
 		AddInputDown(ImGuiKey_Escape)
-		AddInputDown(ImGuiKey_A)         // for text edit CTRL+A: select all
-		AddInputDown(ImGuiKey_C)         // for text edit CTRL+C: copy
-		AddInputDown(ImGuiKey_V)         // for text edit CTRL+V: paste
-		AddInputDown(ImGuiKey_X)         // for text edit CTRL+X: cut
-		AddInputDown(ImGuiKey_Y)         // for text edit CTRL+Y: redo
-		AddInputDown(ImGuiKey_Z)         // for text edit CTRL+Z: undo
+		AddInputDown(ImGuiKey_A)			// for text edit CTRL+A: select all
+		AddInputDown(ImGuiKey_C)			// for text edit CTRL+C: copy
+		AddInputDown(ImGuiKey_V)			// for text edit CTRL+V: paste
+		AddInputDown(ImGuiKey_X)			// for text edit CTRL+X: cut
+		AddInputDown(ImGuiKey_Y)			// for text edit CTRL+Y: redo
+		AddInputDown(ImGuiKey_Z)			// for text edit CTRL+Z: undo
 
 		io.KeyShift		= pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModShift);
 		io.KeyCtrl		= pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModCtrl);
@@ -760,7 +770,7 @@ bool ProcessInputData(Client::ClientInfo& client)
 	#if IMGUI_VERSION_NUM < 18837
 		#define ImGuiKey ImGuiKey_
 	#endif
-		// At the moment All Dear Imgui version share the same ImGuiKey_ enum (with a 512 value offset), 
+		// At the moment All Dear Imgui version share the same ImGuiKey_ enum (with a 512 value offset),
 		// but could change in the future, so convert from our own enum version, to Dear ImGui.
 		#define AddInputDown(KEYNAME)		AddKeyEvent(client, pCmdInput, CmdInput::KEYNAME, ImGuiKey::KEYNAME);
 		#define AddAnalogInputDown(KEYNAME)	AddKeyAnalogEvent(client, pCmdInput, CmdInput::KEYNAME, ImGuiKey::KEYNAME);
@@ -779,7 +789,7 @@ bool ProcessInputData(Client::ClientInfo& client)
 		AddInputDown(ImGuiKey_Space)
 		AddInputDown(ImGuiKey_Enter)
 		AddInputDown(ImGuiKey_Escape)
-		
+
 		AddInputDown(ImGuiKey_LeftCtrl) AddInputDown(ImGuiKey_LeftShift) AddInputDown(ImGuiKey_LeftAlt)	AddInputDown(ImGuiKey_LeftSuper)
 		AddInputDown(ImGuiKey_RightCtrl) AddInputDown(ImGuiKey_RightShift) AddInputDown(ImGuiKey_RightAlt) AddInputDown(ImGuiKey_RightSuper)
 		AddInputDown(ImGuiKey_Menu)
@@ -851,10 +861,10 @@ bool ProcessInputData(Client::ClientInfo& client)
 	#endif
 
 	#if IMGUI_VERSION_NUM < 18837
-		#define ImGuiMod_Ctrl ImGuiKey_ModCtrl
-		#define ImGuiMod_Shift ImGuiKey_ModShift
-		#define ImGuiMod_Alt ImGuiKey_ModAlt
-		#define ImGuiMod_Super ImGuiKey_ModSuper
+		#define ImGuiMod_Ctrl		ImGuiKey_ModCtrl
+		#define ImGuiMod_Shift		ImGuiKey_ModShift
+		#define ImGuiMod_Alt		ImGuiKey_ModAlt
+		#define ImGuiMod_Super		ImGuiKey_ModSuper
 	#endif
 		AddKeyModEvent(client, ImGuiMod_Ctrl,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModCtrl));
 		AddKeyModEvent(client, ImGuiMod_Shift,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModShift));

@@ -11,31 +11,31 @@ namespace NetImguiServer { namespace RemoteClient
 
 //=================================================================================================
 // ImDrawData wrapper
-// 
-// Allocate a single ImDrawList and assign it to itself. 
-// 
-// This child class leave the original ImDrawData behavior intact, but add the proper 
+//
+// Allocate a single ImDrawList and assign it to itself.
+//
+// This child class leave the original ImDrawData behavior intact, but add the proper
 // memory freeing of the ImDrawList member.
 //=================================================================================================
 struct NetImguiImDrawData : ImDrawData
 {
 				NetImguiImDrawData();
 	ImDrawList	mCommandList;
-	uint64_t 	mFrameIndex = 0;
+	uint64_t	mFrameIndex = 0;
 };
 
 //=================================================================================================
 // All info needed by the server to communicate with a remote client, and render its content
 //=================================================================================================
 struct Client
-{	
-	static constexpr uint32_t kInvalidClient = static_cast<uint32_t>(-1);
-	using ExchPtrInput		= NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdInput>;
-	using ExchPtrClipboard	= NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdClipboard>;
-	using ExchPtrBackground = NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdBackground>;
-	using ExchPtrClientName = NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdClientName>;
-	using ExchPtrImguiDraw	= NetImgui::Internal::ExchangePtr<NetImguiImDrawData>;
-	using TextureTable		= std::unordered_map<uint64_t, App::ServerTexture*>;
+{
+	static constexpr uint32_t kInvalidClient	= static_cast<uint32_t>(-1);
+	using ExchPtrInput							= NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdInput>;
+	using ExchPtrClipboard						= NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdClipboard>;
+	using ExchPtrBackground						= NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdBackground>;
+	using ExchPtrClientName						= NetImgui::Internal::ExchangePtr<NetImgui::Internal::CmdClientName>;
+	using ExchPtrImguiDraw						= NetImgui::Internal::ExchangePtr<NetImguiImDrawData>;
+	using TextureTable							= std::unordered_map<uint64_t, App::ServerTexture*>;
 	struct TexUpdateInfo
 	{
 		uint64_t ClientId;
@@ -46,27 +46,27 @@ struct Client
 		uint32_t y;
 		uint32_t w;
 		uint32_t h;
-		uint32_t isCreate : 1;
-		uint32_t isDestroy : 1;
-		uint32_t isUpdate : 1;
-		uint32_t isDearImguiManaged : 1;
+		uint32_t isCreate				: 1;
+		uint32_t isDestroy				: 1;
+		uint32_t isUpdate				: 1;
+		uint32_t isDearImguiManaged		: 1;
 	};
 												Client();
 												~Client();
-												Client(const Client&)	= delete;
-												Client(const Client&&)	= delete;
-	void										operator=(const Client&) = delete;
+												Client(const Client&)		= delete;
+												Client(const Client&&)		= delete;
+	void										operator=(const Client&)	= delete;
 	void										Initialize();
 	void										Uninitialize();
 	void										Release();
 	bool										IsValid()const;
 	void										SetName(const char* name);	// Update the displayed name, keeping the same window
-												
+
 	void										ReceiveTexture(NetImgui::Internal::CmdTexture*);
 	void										ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame*);
 	void										ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame);
 	NetImguiImDrawData*							GetImguiDrawData(ImTextureID EmtpyTextureID);	// Get current active Imgui draw data
-		                                    	
+
 	void										CaptureImguiInput();
 	NetImgui::Internal::CmdInput*				TakePendingInput();
 	NetImgui::Internal::CmdClipboard*			TakePendingClipboard();
@@ -114,14 +114,14 @@ struct Client
 	bool										mbWindowShown			= false;	//!< If its window was drawn since connected
 	bool										mbTabRestore			= false;	//!< If its window gets the selection back after another window appeared
 	bool										mbIsConnected			= false;	//!< If connected to a remote client. Set to false in Unitialize, after mIsRelease is set to unload resources
-	std::atomic_bool							mbIsFree;							//!< If available to use for a new connected client	
+	std::atomic_bool							mbIsFree;							//!< If available to use for a new connected client
 	std::atomic_bool							mbCompressionSkipOncePending;		//!< When we detect invalid previous DrawFrame command, cancel compression for 1 frame, to get good data
 	std::atomic_bool							mbDisconnectPending;				//!< Terminate Client/Server coms
 	std::chrono::steady_clock::time_point		mConnectedTime;						//!< When the connection was established with this remote client
 	std::chrono::steady_clock::time_point		mLastUpdateTime;					//!< When the client last send a content refresh request
 	std::chrono::steady_clock::time_point		mLastDrawFrame;						//!< When we last receive a new drawframe commant
-	std::chrono::steady_clock::time_point 		mLastIncomingComTime;				//!< When we last received a valid command from client (to detect timeout)
-	uint32_t									mClientConfigID			= 0;		//!< ID of ClientConfig that connected (if connection came from our list of ClientConfigs)	
+	std::chrono::steady_clock::time_point		mLastIncomingComTime;				//!< When we last received a valid command from client (to detect timeout)
+	uint32_t									mClientConfigID			= 0;		//!< ID of ClientConfig that connected (if connection came from our list of ClientConfigs)
 	uint32_t									mClientIndex			= 0;		//!< Entry idx into table of connected clients
 	uint64_t									mStatsDataRcvd			= 0;		//!< Current amount of Bytes received since connected
 	uint64_t									mStatsDataSent			= 0;		//!< Current amount of Bytes sent to client since connected
@@ -137,19 +137,19 @@ struct Client
 	ImGuiMouseCursor							mMouseCursor			= ImGuiMouseCursor_None;	// Last mosue cursor remote client requested
 	ImGuiContext*								mpBGContext				= nullptr;					// Special Imgui Context used to render the background (only updated when needed)
 	bool										mBGNeedUpdate			= true;						// Let engine know that we should regenerate the background draw commands
-	NetImgui::Internal::Network::SocketInfo*	mpSocket				= nullptr;	//!< Socket used for communications 
-	NetImgui::Internal::CmdBackground			mBGSettings;						//!< Settings for client background drawing settings
-	NetImgui::Internal::CmdPendingRead 			mCmdPendingRead;					//!< Used to get info on the next incoming command from Client
-	NetImgui::Internal::PendingCom 				mPendingRcv;						//!< Data being currently received from Client
-	NetImgui::Internal::PendingCom 				mPendingSend;						//!< Data being currently sent to Client
-	TexUpdateInfo								mTextureHistory[256]	= {};		//!< Keeps track of texture changes (for debug info)
-	uint32_t 									mTextureHistoryIndex	= 0;
+	NetImgui::Internal::Network::SocketInfo*	mpSocket				= nullptr;					//!< Socket used for communications
+	NetImgui::Internal::CmdBackground			mBGSettings;										//!< Settings for client background drawing settings
+	NetImgui::Internal::CmdPendingRead			mCmdPendingRead;									//!< Used to get info on the next incoming command from Client
+	NetImgui::Internal::PendingCom				mPendingRcv;										//!< Data being currently received from Client
+	NetImgui::Internal::PendingCom				mPendingSend;										//!< Data being currently sent to Client
+	TexUpdateInfo								mTextureHistory[256]	= {};						//!< Keeps track of texture changes (for debug info)
+	uint32_t									mTextureHistoryIndex	= 0;
 	uint64_t									mLastDrawFrameIndex		= 0;		//!< Last frame index of valid drawdata drawn
-	uint8_t 									mRGBA32_R_Shift			= 0; 		// Client ImGui color encoding (left to 0 if same as server and no conversion needed)
-	uint8_t 									mRGBA32_G_Shift			= 0;
-	uint8_t 									mRGBA32_B_Shift			= 0;
-	uint8_t 									mRGBA32_A_Shift			= 0;
-	uint32_t 									mRGBA32_A_Mask			= 0;
+	uint8_t										mRGBA32_R_Shift			= 0;		// Client ImGui color encoding (left to 0 if same as server and no conversion needed)
+	uint8_t										mRGBA32_G_Shift			= 0;
+	uint8_t										mRGBA32_B_Shift			= 0;
+	uint8_t										mRGBA32_A_Shift			= 0;
+	uint32_t									mRGBA32_A_Mask			= 0;
 };
 
-}} // namespace NetImguiServer { namespace Client
+}} // namespace NetImguiServer { namespace RemoteClient

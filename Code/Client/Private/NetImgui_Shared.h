@@ -27,20 +27,19 @@
 #include "NetImgui_WarningReenable.h"
 //=================================================================================================
 
-
 //=================================================================================================
 #include "NetImgui_WarningDisable.h"
 namespace NetImgui { namespace Internal
 {
 
-using				ComDataType = uint64_t;
-constexpr size_t	ComDataSize = sizeof(ComDataType);
-using 				ClientTextureID = uint64_t;
+using				ComDataType		= uint64_t;
+constexpr size_t	ComDataSize		= sizeof(ComDataType);
+using				ClientTextureID	= uint64_t;
 
-//=============================================================================
-// All allocations made by netImgui goes through here. 
+//=================================================================================================
+// All allocations made by netImgui goes through here.
 // Relies in ImGui allocator
-//=============================================================================
+//=================================================================================================
 template <typename TType, typename... Args> TType*	netImguiNew(Args... args);
 template <typename TType> TType*					netImguiSizedNew(size_t placementSize);
 template <typename TType> void						netImguiDelete(TType* pData);
@@ -60,55 +59,55 @@ template<typename TType>
 class ScopedValue
 {
 public:
-	ScopedValue(TType& ValueRef, TType Value) 
+	ScopedValue(TType& ValueRef, TType Value)
 	: mValueRef(ValueRef)
-	, mValueRestore(ValueRef) 
+	, mValueRestore(ValueRef)
 	{
-		mValueRef = Value; 
+		mValueRef = Value;
 	}
-	~ScopedValue() 
+	~ScopedValue()
 	{
-		mValueRef = mValueRestore; 
+		mValueRef = mValueRestore;
 	}
 protected:
 	TType&	mValueRef;
 	TType	mValueRestore;
-	uint8_t mPadding[sizeof(void*)-(sizeof(TType)%8)]={};
-	
+	uint8_t	mPadding[sizeof(void*)-(sizeof(TType)%8)]	= {};
+
 	// Prevents warning about implicitly delete functions
-	ScopedValue(const ScopedValue&) = delete;
-	ScopedValue(const ScopedValue&&) = delete;
-	void operator=(const ScopedValue&) = delete;
+	ScopedValue(const ScopedValue&)		= delete;
+	ScopedValue(const ScopedValue&&)	= delete;
+	void operator=(const ScopedValue&)	= delete;
 };
 
 using ScopedBool = ScopedValue<bool>;
 
-//=============================================================================
+//=================================================================================================
 // Class to safely exchange a pointer between two threads
-//=============================================================================
+//=================================================================================================
 template <typename TType>
 class ExchangePtr
 {
 public:
 						ExchangePtr():mpData(nullptr){}
-						~ExchangePtr();	
+						~ExchangePtr();
 	inline TType*		Release();
 	inline void			Assign(TType*& pNewData);
 	inline void			Free();
-	inline bool 		IsNull()const { return mpData.load() == nullptr; }
-private:						
+	inline bool			IsNull()const { return mpData.load() == nullptr; }
+private:
 	std::atomic<TType*> mpData;
 
 // Prevents warning about implicitly delete functions
 private:
-	ExchangePtr(const ExchangePtr&) = delete;
-	ExchangePtr(const ExchangePtr&&) = delete;
-	void operator=(const ExchangePtr&) = delete;
+	ExchangePtr(const ExchangePtr&)		= delete;
+	ExchangePtr(const ExchangePtr&&)	= delete;
+	void operator=(const ExchangePtr&)	= delete;
 };
 
-//=============================================================================
+//=================================================================================================
 // Make data serialization easier
-//=============================================================================
+//=================================================================================================
 template <typename TType>
 struct OffsetPointer
 {
@@ -133,7 +132,7 @@ struct OffsetPointer
 	inline void					SetPtr(TType* pPointer);
 	inline void					SetComDataPtr(ComDataType* pPointer);
 	inline void					SetOff(uint64_t offset);
-	
+
 private:
 	union
 	{
@@ -142,8 +141,9 @@ private:
 	};
 };
 
-//=============================================================================
-//=============================================================================
+//=================================================================================================
+// Fixed size buffer, with one thread adding data while another one reads it
+//=================================================================================================
 template <typename TType, size_t TCount>
 class Ringbuffer
 {
@@ -158,9 +158,9 @@ private:
 
 // Prevents warning about implicitly delete functions
 private:
-	Ringbuffer(const Ringbuffer&) = delete;
-	Ringbuffer(const Ringbuffer&&) = delete;
-	void operator=(const Ringbuffer&) = delete;
+	Ringbuffer(const Ringbuffer&)		= delete;
+	Ringbuffer(const Ringbuffer&&)		= delete;
+	void operator=(const Ringbuffer&)	= delete;
 };
 
 template <typename T, std::size_t N>
@@ -169,35 +169,38 @@ constexpr std::size_t ArrayCount(T const (&)[N]) noexcept
 	return N;
 }
 
-//=============================================================================
-//=============================================================================
+//=================================================================================================
+// String copy/formatting that always fit the output buffer and are null terminated
+//=================================================================================================
 template <size_t charCount>
 inline void StringCopy(char (&output)[charCount], const char* pSrc, size_t srcCharCount=0xFFFFFFFE);
 
 template <size_t charCount>
 int StringFormat(char(&output)[charCount], char const* const format, ...);
 
-//=============================================================================
+//=================================================================================================
 // Get the (value / Denominator) rounded up to the next int value big enough
-//=============================================================================
+//=================================================================================================
 template <typename IntType>
 IntType DivUp(IntType Value, IntType Denominator);
 
-//=============================================================================
+//=================================================================================================
 // Get the rounded up value
-//=============================================================================
+//=================================================================================================
 template <typename IntType>
 IntType RoundUp(IntType Value, IntType Round);
 
-
+//=================================================================================================
+// Conversion between Dear ImGui and NetImgui texture values
+//=================================================================================================
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
-inline NetImgui::eTexFormat ConvertTextureFormat(ImTextureFormat ImFormat);
-inline ClientTextureID 	ConvertToClientTexID(const ImTextureRef& textureRef);
+inline NetImgui::eTexFormat	ConvertTextureFormat(ImTextureFormat ImFormat);
+inline ClientTextureID		ConvertToClientTexID(const ImTextureRef& textureRef);
 #endif
-inline ClientTextureID 	ConvertToClientTexID(ImTextureID textureID);
-inline ImTextureID 		ConvertFromClientTexID(ClientTextureID textureID);
+inline ClientTextureID		ConvertToClientTexID(ImTextureID textureID);
+inline ImTextureID			ConvertFromClientTexID(ClientTextureID textureID);
 
-}} //namespace NetImgui::Internal
+}} // namespace NetImgui::Internal
 
 #include "NetImgui_Shared.inl"
 #include "NetImgui_WarningReenable.h"

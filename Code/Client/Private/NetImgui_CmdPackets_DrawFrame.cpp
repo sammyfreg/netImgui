@@ -16,9 +16,9 @@ inline void SetAndIncreaseDataPointer(OffsetPointer<TType>& dataPointer, uint32_
 	pDataOutput					+= dataCount;
 }
 
-//=============================================================================
+//=================================================================================================
 // Safely convert a pointer to a int value, even if int storage size > pointer
-//=============================================================================
+//=================================================================================================
 template<typename TInt, typename TPointer>
 TInt PointerCast(TPointer* pointer)
 {
@@ -27,13 +27,13 @@ TInt PointerCast(TPointer* pointer)
 		TInt		ValueInt;
 		TPointer*	ValuePointer;
 	};
-	CastHelperUnion helperObject = {};
-	helperObject.ValuePointer = pointer;
+	CastHelperUnion helperObject	= {};
+	helperObject.ValuePointer		= pointer;
 	return helperObject.ValueInt;
 }
 
 //=================================================================================================
-// 
+// Copy a DrawList indices to the output buffer (converted to 16bits when possible)
 //=================================================================================================
 inline void ImGui_ExtractIndices(const ImDrawList& cmdList, ImguiDrawGroup& drawGroupOut, ComDataType*& pDataOutput)
 {
@@ -51,19 +51,19 @@ inline void ImGui_ExtractIndices(const ImDrawList& cmdList, ImguiDrawGroup& draw
 	// From 32bits to 16bits
 	else if(is16Bit)
 	{
-	 	for(int i(0); i < static_cast<int>(drawGroupOut.mIndiceCount); ++i)
-	 		reinterpret_cast<uint16_t*>(drawGroupOut.mpIndices.Get())[i] = static_cast<uint16_t>(cmdList.IdxBuffer[i]);
+		for(int i(0); i < static_cast<int>(drawGroupOut.mIndiceCount); ++i)
+			reinterpret_cast<uint16_t*>(drawGroupOut.mpIndices.Get())[i] = static_cast<uint16_t>(cmdList.IdxBuffer[i]);
 	}
 	// From 16bits to 32bits
 	else
 	{
 		for(int i(0); i < static_cast<int>(drawGroupOut.mIndiceCount); ++i)
-	 		reinterpret_cast<uint32_t*>(drawGroupOut.mpIndices.Get())[i] = static_cast<uint32_t>(cmdList.IdxBuffer[i]);
+			reinterpret_cast<uint32_t*>(drawGroupOut.mpIndices.Get())[i] = static_cast<uint32_t>(cmdList.IdxBuffer[i]);
 	}
 }
 
 //=================================================================================================
-// 
+// Convert a DrawList vertices to our own format, and copy them to the output buffer
 //=================================================================================================
 inline void ImGui_ExtractVertices(const ImDrawList& cmdList, ImguiDrawGroup& drawGroupOut, ComDataType*& pDataOutput)
 {
@@ -84,7 +84,7 @@ inline void ImGui_ExtractVertices(const ImDrawList& cmdList, ImguiDrawGroup& dra
 }
 
 //=================================================================================================
-// 
+// Convert a DrawList drawcalls to our own format, and copy them to the output buffer
 //=================================================================================================
 inline void ImGui_ExtractDraws(const ImDrawList& cmdList, ImguiDrawGroup& drawGroupOut, ComDataType*& pDataOutput)
 {
@@ -103,7 +103,7 @@ inline void ImGui_ExtractDraws(const ImDrawList& cmdList, ImguiDrawGroup& drawGr
 			pOutDraws[drawCount].mVtxOffset		= 0;
 			pOutDraws[drawCount].mIdxOffset		= 0;
 		#endif
-			
+
 		#if NETIMGUI_IMGUI_TEXTURES_ENABLED
 			ClientTextureID texClientID			= ConvertToClientTexID(pCmd->TexRef);
 		#else
@@ -189,7 +189,7 @@ void DecompressData(const ComDataType* pDataPrev, size_t dataSizePrev, const Com
 		memcpy(pCommandMemoryInOut, pDataPack, pBlockInfo[1] * sizeof(uint64_t));
 		pCommandMemoryInOut			+= pBlockInfo[1];
 		pDataPack					+= pBlockInfo[1];
-	}	
+	}
 }
 
 //=================================================================================================
@@ -205,9 +205,9 @@ void DecompressData(const ComDataType* pDataPrev, size_t dataSizePrev, const Com
 //=================================================================================================
 CmdDrawFrame* CompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const CmdDrawFrame* pDrawFrameNew)
 {
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Allocate memory for the new compressed command
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Allocate memory for worst case scenario (no compression possible)
 	// New DrawFrame size + 2 'compression block info' per data stream
 	size_t neededDataCount			= DivUp<size_t>(pDrawFrameNew->mSize, ComDataSize) + 6*static_cast<size_t>(pDrawFrameNew->mDrawGroupCount);
@@ -218,14 +218,14 @@ CmdDrawFrame* CompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const Cmd
 	ComDataType* pDataOutput		= reinterpret_cast<ComDataType*>(&pDrawFramePacked[1]);
 	SetAndIncreaseDataPointer(pDrawFramePacked->mpDrawGroups, pDrawFramePacked->mDrawGroupCount * sizeof(ImguiDrawGroup), pDataOutput);
 
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Copy draw data (vertices, indices, drawcall info, ...)
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	const uint32_t groupCountPrev = pDrawFramePrev->mDrawGroupCount;
 	for(uint32_t n = 0; n < pDrawFramePacked->mDrawGroupCount; n++)
 	{
 		// Look for the same drawgroup in previous frame
-		// Can usually avoid a search by checking same index in previous frame (drawgroup ordering shouldn't change often)		
+		// Can usually avoid a search by checking same index in previous frame (drawgroup ordering shouldn't change often)
 		const ImguiDrawGroup& drawGroupNew	= pDrawFrameNew->mpDrawGroups[n];
 		ImguiDrawGroup& drawGroup			= pDrawFramePacked->mpDrawGroups[n];
 		drawGroup							= drawGroupNew;
@@ -248,7 +248,7 @@ CmdDrawFrame* CompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const Cmd
 		}
 
 		drawGroup.mpIndices.SetComDataPtr(pDataOutput);
-		CompressData(	pIndicePrev,							indiceSizePrev,	
+		CompressData(	pIndicePrev,							indiceSizePrev,
 						drawGroupNew.mpIndices.GetComData(),	drawGroupNew.mIndiceCount*static_cast<size_t>(drawGroupNew.mBytePerIndex),
 						pDataOutput);
 
@@ -269,13 +269,13 @@ CmdDrawFrame* CompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const Cmd
 }
 
 //=================================================================================================
-// 
+// Rebuild a complete DrawFrame command, from the previous one and the received delta
 //=================================================================================================
 CmdDrawFrame* DecompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const CmdDrawFrame* pDrawFramePacked)
 {
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Allocate memory for the new uncompressed compressed command
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	CmdDrawFrame* pDrawFrameNew		= netImguiSizedNew<CmdDrawFrame>(pDrawFramePacked->mUncompressedSize);
 	*pDrawFrameNew					= *pDrawFramePacked;
 	pDrawFrameNew->mCompressed		= false;
@@ -294,17 +294,17 @@ CmdDrawFrame* DecompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const C
 		const ComDataType* pDrawsPrev		= nullptr;
 		size_t verticeSizePrev(0), indiceSizePrev(0), drawSizePrev(0);
 		if (drawGroup.mDrawGroupIdxPrev < pDrawFramePrev->mDrawGroupCount) {
-			const ImguiDrawGroup& drawGroupPrev = pDrawFramePrev->mpDrawGroups[drawGroup.mDrawGroupIdxPrev];
-			pVerticePrev					= reinterpret_cast<const ComDataType*>(drawGroupPrev.mpVertices.Get());
-			pIndicePrev						= reinterpret_cast<const ComDataType*>(drawGroupPrev.mpIndices.Get());
-			pDrawsPrev						= reinterpret_cast<const ComDataType*>(drawGroupPrev.mpDraws.Get());
-			verticeSizePrev					= drawGroupPrev.mVerticeCount * sizeof(ImguiVert);
-			indiceSizePrev					= drawGroupPrev.mIndiceCount*static_cast<size_t>(drawGroupPrev.mBytePerIndex);
-			drawSizePrev					= drawGroupPrev.mDrawCount*sizeof(ImguiDraw);
+			const ImguiDrawGroup& drawGroupPrev	= pDrawFramePrev->mpDrawGroups[drawGroup.mDrawGroupIdxPrev];
+			pVerticePrev						= reinterpret_cast<const ComDataType*>(drawGroupPrev.mpVertices.Get());
+			pIndicePrev							= reinterpret_cast<const ComDataType*>(drawGroupPrev.mpIndices.Get());
+			pDrawsPrev							= reinterpret_cast<const ComDataType*>(drawGroupPrev.mpDraws.Get());
+			verticeSizePrev						= drawGroupPrev.mVerticeCount * sizeof(ImguiVert);
+			indiceSizePrev						= drawGroupPrev.mIndiceCount*static_cast<size_t>(drawGroupPrev.mBytePerIndex);
+			drawSizePrev						= drawGroupPrev.mDrawCount*sizeof(ImguiDraw);
 		}
 
 		drawGroup.mpIndices.SetComDataPtr(pDataOutput);
-		DecompressData( pIndicePrev,							indiceSizePrev,
+		DecompressData(	pIndicePrev,							indiceSizePrev,
 						drawGroupPack.mpIndices.GetComData(),	drawGroupPack.mIndiceCount*static_cast<size_t>(drawGroupPack.mBytePerIndex),
 						pDataOutput);
 
@@ -314,7 +314,7 @@ CmdDrawFrame* DecompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const C
 						pDataOutput);
 
 		drawGroup.mpDraws.SetComDataPtr(pDataOutput);
-		DecompressData( pDrawsPrev,								drawSizePrev,
+		DecompressData(	pDrawsPrev,								drawSizePrev,
 						drawGroupPack.mpDraws.GetComData(),		drawGroupPack.mDrawCount*sizeof(ImguiDraw),
 						pDataOutput);
 	}
@@ -323,7 +323,7 @@ CmdDrawFrame* DecompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const C
 
 //=================================================================================================
 // Take a regular Dear Imgui Draw Data, and convert it to a NetImgui DrawFrame Command
-// It involves saving each window draw group vertex/indices/draw buffers 
+// It involves saving each window draw group vertex/indices/draw buffers
 // and packing their data a little bit, to reduce the bandwidth usage
 //=================================================================================================
 CmdDrawFrame* ConvertToCmdDrawFrame(const ImDrawData* pDearImguiData, ImGuiMouseCursor mouseCursor)
@@ -333,11 +333,11 @@ CmdDrawFrame* ConvertToCmdDrawFrame(const ImDrawData* pDearImguiData, ImGuiMouse
 #else
 	const int drawListCount	= pDearImguiData->CmdListsCount;
 #endif
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Find memory needed for entire DrawFrame Command
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	static_assert(sizeof(CmdDrawFrame) % ComDataSize == 0, "Make sure Command Data is aligned to com data type size");
-	size_t neededDataCount	 = DivUp(sizeof(CmdDrawFrame), ComDataSize);
+	size_t neededDataCount	= DivUp(sizeof(CmdDrawFrame), ComDataSize);
 	neededDataCount			+= DivUp(static_cast<size_t>(drawListCount) * sizeof(ImguiDrawGroup), ComDataSize);
 	for(int n = 0; n < drawListCount; n++)
 	{
@@ -348,9 +348,9 @@ CmdDrawFrame* ConvertToCmdDrawFrame(const ImDrawData* pDearImguiData, ImGuiMouse
 		neededDataCount				+= DivUp(static_cast<size_t>(pCmdList->CmdBuffer.size()) * sizeof(ImguiDraw), ComDataSize);
 	}
 
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Allocate Data and initialize general frame information
-	//-----------------------------------------------------------------------------------------	
+	//---------------------------------------------------------------------------------------------
 	CmdDrawFrame* pDrawFrame		= netImguiSizedNew<CmdDrawFrame>(neededDataCount*ComDataSize);
 	ComDataType* pDataOutput		= reinterpret_cast<ComDataType*>(&pDrawFrame[1]);
 	pDrawFrame->mMouseCursor		= static_cast<uint32_t>(mouseCursor);
@@ -360,10 +360,10 @@ CmdDrawFrame* ConvertToCmdDrawFrame(const ImDrawData* pDearImguiData, ImGuiMouse
 	pDrawFrame->mDisplayArea[3]		= pDearImguiData->DisplayPos.y + pDearImguiData->DisplaySize.y;
 	pDrawFrame->mDrawGroupCount		= static_cast<uint32_t>(drawListCount);
 	SetAndIncreaseDataPointer(pDrawFrame->mpDrawGroups, static_cast<uint32_t>(pDrawFrame->mDrawGroupCount * sizeof(ImguiDrawGroup)), pDataOutput);
-	
-	//-----------------------------------------------------------------------------------------
+
+	//---------------------------------------------------------------------------------------------
 	// Copy draw data (vertices, indices, drawcall info, ...)
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	for(size_t n = 0; n < pDrawFrame->mDrawGroupCount; n++)
 	{
 		ImguiDrawGroup& drawGroup		= pDrawFrame->mpDrawGroups[n];

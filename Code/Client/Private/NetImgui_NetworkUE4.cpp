@@ -22,8 +22,8 @@ namespace NetImgui { namespace Internal { namespace Network
 //=================================================================================================
 struct SocketInfo
 {
-	SocketInfo(FSocket* pSocket) 
-	: mpSocket(pSocket) 
+	SocketInfo(FSocket* pSocket)
+	: mpSocket(pSocket)
 	{
 		if( mpSocket )
 		{
@@ -38,9 +38,9 @@ struct SocketInfo
 		}
 	}
 
-	~SocketInfo() 
-	{ 
-		Close(); 
+	~SocketInfo()
+	{
+		Close();
 	}
 
 	void Close()
@@ -53,15 +53,21 @@ struct SocketInfo
 			mpSocket = nullptr;
 		}
 	}
-	FSocket* mpSocket	= nullptr;
-	int32 mSendSize		= 1024*1024;	// Limit tx data to avoid socket error on large amount (texture)
+	FSocket*	mpSocket	= nullptr;
+	int32		mSendSize	= 1024*1024;	// Limit tx data to avoid socket error on large amount (texture)
 };
 
+//=================================================================================================
+// Initialize the network library
+//=================================================================================================
 bool Startup()
 {
 	return true;
 }
 
+//=================================================================================================
+// Release the network library
+//=================================================================================================
 void Shutdown()
 {
 }
@@ -81,7 +87,7 @@ SocketInfo* Connect(const char* ServerHost, uint32_t ServerPort)
 		if (IpAddress->IsValid())
 		{
 			FSocket* pNewSocket	= SocketSubSystem->CreateSocket(NAME_Stream, "NetImgui", IpAddress->GetProtocolType());
-			pSocketInfo = netImguiNew<SocketInfo>(pNewSocket);
+			pSocketInfo			= netImguiNew<SocketInfo>(pNewSocket);
 			if (pNewSocket)
 			{
 				pNewSocket->SetNonBlocking(true);
@@ -119,14 +125,14 @@ SocketInfo* ListenStart(uint32_t ListenPort)
 	#endif
 		pNewListenSocket->SetRecvErr();
 		if (pNewListenSocket->Bind(*IpAddress))
-		{		
+		{
 			if (pNewListenSocket->Listen(1))
 			{
 				return pListenSocketInfo;
 			}
 		}
 		netImguiDelete(pListenSocketInfo);
-	}	
+	}
 	return nullptr;
 }
 
@@ -171,7 +177,7 @@ bool DataReceivePending(SocketInfo* pClientSocket)
 void DataReceive(SocketInfo* pClientSocket, NetImgui::Internal::PendingCom& PendingComRcv)
 {
 	// Invalid command
-	if( !pClientSocket || !PendingComRcv.pCommand || !pClientSocket->mpSocket  || (pClientSocket->mpSocket->GetConnectionState() != ESocketConnectionState::SCS_Connected)){
+	if( !pClientSocket || !PendingComRcv.pCommand || !pClientSocket->mpSocket || (pClientSocket->mpSocket->GetConnectionState() != ESocketConnectionState::SCS_Connected) ){
 		PendingComRcv.bError = true;
 		return;
 	}
@@ -227,7 +233,7 @@ void DataSend(SocketInfo* pClientSocket, NetImgui::Internal::PendingCom& Pending
 #else
 
 // Prevents Linker warning LNK4221 in Visual Studio (This object file does not define any previously undefined public symbols, so it will not be used by any link operation that consumes this library)
-extern int sSuppresstLNK4221_NetImgui_NetworkUE4; 
+extern int sSuppresstLNK4221_NetImgui_NetworkUE4;
 int sSuppresstLNK4221_NetImgui_NetworkUE4(0);
 
 #endif // #if NETIMGUI_ENABLED && defined(__UNREAL__)

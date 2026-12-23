@@ -15,8 +15,11 @@ bool						gLoadedConfigOnce	= false;
 
 void UpdateServerTextures();
 
+//=================================================================================================
+// Initialize the application (settings, network, UI, fonts, ...)
+//=================================================================================================
 bool Startup(const char* CmdLine)
-{	
+{
 	//---------------------------------------------------------------------------------------------
 	// Load Settings savefile and parse for auto connect commandline option
 	//---------------------------------------------------------------------------------------------
@@ -25,10 +28,9 @@ bool Startup(const char* CmdLine)
 		gLoadedConfigOnce = true;
 	}
 	AddTransientClientConfigFromString(CmdLine);
-	
 
 	//---------------------------------------------------------------------------------------------
-    // Perform application initialization:
+	// Perform application initialization:
 	//---------------------------------------------------------------------------------------------
 	if (RemoteClient::Client::Startup(kClientCountMax) &&
 		NetImguiServer::Network::Startup() &&
@@ -40,23 +42,26 @@ bool Startup(const char* CmdLine)
 		cmdTexture.mFormat						= ImTextureFormat::ImTextureFormat_RGBA32;
 		cmdTexture.mWidth = cmdTexture.mHeight	= 4;
 		cmdTexture.mpTextureData.SetPtr((uint8_t*)EmptyData);
-		gServerTextureEmpty 					= CreateTexture(cmdTexture, sizeof(EmptyData));
+		gServerTextureEmpty						= CreateTexture(cmdTexture, sizeof(EmptyData));
 
 		LoadFonts();
 		ImGui::GetIO().IniFilename	= nullptr;	// Disable server ImGui ini settings (not really needed, and avoid imgui.ini filename conflicts)
-		ImGui::GetIO().LogFilename	= nullptr; 
+		ImGui::GetIO().LogFilename	= nullptr;
 		return HAL_Startup(CmdLine);
 	}
 	return false;
 }
 
+//=================================================================================================
+// Release all resources, letting the backend delete the textures first
+//=================================================================================================
 void Shutdown()
 {
 	// Mark all texture resources as wanting deletion
 	for(ServerTexture* texServer : gServerTextures){
 		if( texServer && texServer->IsValid() )
 		{
-			if( !texServer->mIsCustom  )
+			if( !texServer->mIsCustom )
 			{
 				texServer->mTexData.SetStatus(ImTextureStatus_WantDestroy);
 				texServer->mTexData.UnusedFrames = 1;
@@ -72,7 +77,7 @@ void Shutdown()
 			}
 		}
 	}
-	
+
 	// Allow Dear ImGui to delete the textures
 	ImGui::NewFrame();
 	ImGui::Render();
@@ -85,7 +90,7 @@ void Shutdown()
 
 	// Finish removing them from Dear ImGui user textures and delete objects
 	UpdateServerTextures();
-	
+
 	// Update Dear ImGui texture list (so it doesn't have deleted items in it)
 	ImGui::NewFrame();
 	ImGui::Render();
@@ -175,7 +180,7 @@ void DrawClientBackground(RemoteClient::Client& client)
 		client.mpBGContext->IO.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
 	}
 
-	// Detect when the main font textures was updated, 
+	// Detect when the main font textures was updated,
 	// in which case we need to re-generate the BG DrawData
 	const ImVector<ImTextureData*>& MainTextures = ImGui::GetPlatformIO().Textures;
 	NetImgui::Internal::ScopedImguiContext scopedCtx(client.mpBGContext);
@@ -186,7 +191,7 @@ void DrawClientBackground(RemoteClient::Client& client)
 
 	// Update the BG DrawData
 	// Note: Maybe we should try rendering it directly in client windows every frame instead, to keep things simpler
-	if (client.mBGNeedUpdate) 
+	if (client.mBGNeedUpdate)
 	{
 		ImGui::GetIO().DisplaySize = ImVec2(client.mAreaSizeX,client.mAreaSizeY);
 		ImGui::NewFrame();
@@ -214,13 +219,13 @@ void UpdateServerTextures()
 			ServerTexture& ServerTex = *gServerTextures[i];
 
 			// Release un-needed pixel data once it has been processed by backend
-			if( ServerTex.mIsUpdatable == false && 
-				ServerTex.mTexData.Pixels != nullptr && 
+			if( ServerTex.mIsUpdatable == false &&
+				ServerTex.mTexData.Pixels != nullptr &&
 				ServerTex.mTexData.Status == ImTextureStatus_OK )
 			{
 				ServerTex.mTexData.DestroyPixels();
 			}
-			
+
 			// Backend deleted the texture, remove it from our list
 			else if( ServerTex.mTexData.Status == ImTextureStatus_Destroyed )
 			{
@@ -278,7 +283,7 @@ bool CreateTexture_Default(ServerTexture& serverTexture, const NetImgui::Interna
 			IM_ASSERT_USER_ERROR(0, "Unsupported format");
 		}
 
-		serverTexture.mTexData.Status 		= ImTextureStatus_WantCreate;
+		serverTexture.mTexData.Status		= ImTextureStatus_WantCreate;
 		serverTexture.mTexData.UseColors	= cmdTexture.mFormat == ImTextureFormat::ImTextureFormat_RGBA32;
 		ImGui::RegisterUserTexture(&serverTexture.mTexData);
 		return true;
@@ -320,7 +325,7 @@ void LoadFonts()
 
 	// Add Fonts here...
 	// Using a different default font (provided with Dear ImGui)
-	NetImgui::Internal::StringCopy(fontConfig.Name, "Roboto Medium");	
+	NetImgui::Internal::StringCopy(fontConfig.Name, "Roboto Medium");
 	if( !pFontAtlas->AddFontFromMemoryCompressedTTF(Roboto_Medium_compressed_data, Roboto_Medium_compressed_size, 0.f, &fontConfig) ){
 		pFontAtlas->AddFontDefault(&fontConfig);
 	}
@@ -330,11 +335,11 @@ void LoadFonts()
 void UpdateWindowPlacement(int x, int y, int w, int h, bool isMaximized)
 //=================================================================================================
 {
-	NetImguiServer::Config::Server::sWindowPlacement[0] = x;
-	NetImguiServer::Config::Server::sWindowPlacement[1] = y;
-	NetImguiServer::Config::Server::sWindowPlacement[2] = w;
-	NetImguiServer::Config::Server::sWindowPlacement[3] = h;
-	NetImguiServer::Config::Server::sWindowMaximized = isMaximized;
+	NetImguiServer::Config::Server::sWindowPlacement[0]	= x;
+	NetImguiServer::Config::Server::sWindowPlacement[1]	= y;
+	NetImguiServer::Config::Server::sWindowPlacement[2]	= w;
+	NetImguiServer::Config::Server::sWindowPlacement[3]	= h;
+	NetImguiServer::Config::Server::sWindowMaximized	= isMaximized;
 	NetImguiServer::Config::Client::SaveAll();
 }
 
@@ -346,15 +351,16 @@ WindowPlacement GetWindowPlacement()
 		NetImguiServer::Config::Client::LoadAll();
 		gLoadedConfigOnce = true;
 	}
-	
+
 	WindowPlacement wp;
-	wp.x = NetImguiServer::Config::Server::sWindowPlacement[0];
-	wp.y = NetImguiServer::Config::Server::sWindowPlacement[1];
-	wp.w = ImMax(100, NetImguiServer::Config::Server::sWindowPlacement[2]);
-	wp.h = ImMax(100, NetImguiServer::Config::Server::sWindowPlacement[3]);
-	wp.isMaximized = NetImguiServer::Config::Server::sWindowMaximized;
+	wp.x			= NetImguiServer::Config::Server::sWindowPlacement[0];
+	wp.y			= NetImguiServer::Config::Server::sWindowPlacement[1];
+	wp.w			= ImMax(100, NetImguiServer::Config::Server::sWindowPlacement[2]);
+	wp.h			= ImMax(100, NetImguiServer::Config::Server::sWindowPlacement[3]);
+	wp.isMaximized	= NetImguiServer::Config::Server::sWindowMaximized;
 	return wp;
 }
+
 //=================================================================================================
 // UPDATE REMOTE CONTENT
 // Create a render target for each connected remote client once, and update it every frame

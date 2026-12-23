@@ -17,20 +17,20 @@
 // It can be customized to anything needed, as long as Client/Server use the same content
 // For this sample, we rely on the struct size and a starting stamp to identify the custom data
 //
-// You can imagine using custom texture format to send some compressed video frame, 
-// or other new format handling, but require modifications to the Server codebase 
+// You can imagine using custom texture format to send some compressed video frame,
+// or other new format handling, but require modifications to the Server codebase
 //=================================================================================================
-struct CustomTextureDataA{ 
-	static constexpr uint64_t kStamp = 0x0123456789000001;
-	uint64_t m_Stamp		= kStamp;
-	uint32_t m_ColorStart	= 0; 
-	uint32_t m_ColorEnd		= 0; 
+struct CustomTextureDataA{
+	static constexpr uint64_t kStamp	= 0x0123456789000001;
+	uint64_t m_Stamp					= kStamp;
+	uint32_t m_ColorStart				= 0;
+	uint32_t m_ColorEnd					= 0;
 };
 
 struct CustomTextureDataB{
-	static constexpr uint64_t kStamp = 0x0123456789000002;
-	uint64_t m_Stamp		= kStamp;
-	uint64_t m_TimeUS		= 0;
+	static constexpr uint64_t kStamp	= 0x0123456789000002;
+	uint64_t m_Stamp					= kStamp;
+	uint64_t m_TimeUS					= 0;
 };
 #endif
 
@@ -61,30 +61,30 @@ protected:
 		TexInfo() = default;
 		TexInfo(const char* Name, const char* Description) : mName(Name), mDescription(Description){}
 		TexInfo(const char* Name, const char* Action, const char* Description) : mName(Name), mDescription(Description), mAction(Action){}
-		const char*		mName 	= "";			// Text displayed for texture's name
-		const char*		mDescription = "";		// Text displayed for texture's description
-		const char*		mAction = "";			// Text displayed for associated action button
-		bool 			mRemoteOnly = false;	// If it should only be displayed on remote NetImgui
-		ImTextureRef 	mTexRef;				// Updated every frame to associated texture object
+		const char*		mName			= "";	// Text displayed for texture's name
+		const char*		mDescription	= "";	// Text displayed for texture's description
+		const char*		mAction			= "";	// Text displayed for associated action button
+		bool			mRemoteOnly		= false;// If it should only be displayed on remote NetImgui
+		ImTextureRef	mTexRef;				// Updated every frame to associated texture object
 	};
 
 	// List of Dear Imgui managed Textures
 	enum class EImguiTex{ DefaultEmpty, White, CreateDestroy, Update, _Count};
-	static constexpr uint32_t kTexCountImgui = static_cast<uint32_t>(EImguiTex::_Count);
-	
+	static constexpr uint32_t kTexCountImgui	= static_cast<uint32_t>(EImguiTex::_Count);
+
 	// List of user managed textures
-	enum class EUserTex{ RGBA32, White, CreateDestroy, DoubleSend, Alpha8,	CustomA, CustomB, Invalid, _Count};	
+	enum class EUserTex{ RGBA32, White, CreateDestroy, DoubleSend, Alpha8, CustomA, CustomB, Invalid, _Count};
 	static constexpr uint32_t kTexCountUser	= static_cast<uint32_t>(EUserTex::_Count);
 
-	void 					InitImguiTexture();
-	void 					InitUserTexture();
-	void 					UpdateTextures();
-	void 					UpdateCustomTexture();
-	bool 					DrawTextureInfo(const TexInfo& TextureInfo);
-	void 					DemoImActionCreateDestroy();
+	void					InitImguiTexture();
+	void					InitUserTexture();
+	void					UpdateTextures();
+	void					UpdateCustomTexture();
+	bool					DrawTextureInfo(const TexInfo& TextureInfo);
+	void					DemoImActionCreateDestroy();
 	void					DemoImActionPartialUpdate();
-	void 					DemoUserActionCreateDestroy();
-	void 					DemoUserActionDoubleSend();
+	void					DemoUserActionCreateDestroy();
+	void					DemoUserActionDoubleSend();
 
 	inline TexInfo&			GetTexInfo(EImguiTex Entry);
 	inline TexInfo&			GetTexInfo(EUserTex Entry);
@@ -111,8 +111,8 @@ Sample::Base& GetSample()
 //=================================================================================================
 // Get Texture Entries
 //=================================================================================================
-TexResImgui& SampleTextures::GetTexResource(EImguiTex Entry) 
-{ 
+TexResImgui& SampleTextures::GetTexResource(EImguiTex Entry)
+{
 	assert(static_cast<int>(Entry) >= 0 && Entry <= EImguiTex::_Count);
 	return mImguiTextures[static_cast<int>(Entry)];
 }
@@ -124,20 +124,20 @@ TexResUser& SampleTextures::GetTexResource(EUserTex Entry)
 }
 
 SampleTextures::TexInfo& SampleTextures::GetTexInfo(EImguiTex Entry)
-{ 
+{
 	assert(static_cast<int>(Entry) >= 0 && Entry <= EImguiTex::_Count);
 	return mImguiTexInfo[static_cast<int>(Entry)];
 }
 
 SampleTextures::TexInfo& SampleTextures::GetTexInfo(EUserTex Entry)
-{ 
+{
 	assert(static_cast<int>(Entry) >= 0 && Entry <= EUserTex::_Count);
-	return mUserTexInfo[static_cast<int>(Entry)]; 
+	return mUserTexInfo[static_cast<int>(Entry)];
 }
 
 //=================================================================================================
-// Update our texture resources every frame, to process 
-// 'texture destruction' requests with 1 frame delay. 
+// Update our texture resources every frame, to process
+// 'texture destruction' requests with 1 frame delay.
 //
 // Also keep the ImTexureRef information of User Textures
 // up-to-date with their associated texture resource.
@@ -166,6 +166,8 @@ void SampleTextures::UpdateTextures()
 	UpdateCustomTexture();
 }
 
+//=================================================================================================
+// Called when starting
 //=================================================================================================
 bool SampleTextures::Startup()
 {
@@ -223,7 +225,7 @@ void SampleTextures::Draw()
 			{
 				ImGui::TableNextRow();
 				ImGui::TableNextColumn();
-			
+
 				ImGui::TextColored(ImVec4(0.1, 1, 0.1, 1), "DearImgui Backend Textures");
 				ImGui::TextWrapped("Native Dear ImGui Textures changes are automatically detected by NetImgui, they don't need manual management. ");
 				ImGui::NewLine();
@@ -233,9 +235,9 @@ void SampleTextures::Draw()
 				ImGui::TextWrapped("User texture on the otherhand (texture created and managed outside of the Dear ImGui backend support) need to let NetImgui know about them.");
 				ImGui::NewLine();
 
-				//-----------------------------------------------------------------
+				//---------------------------------------------------------------------------------
 				// Demo of Dear ImGui Backend Texture support
-				//-----------------------------------------------------------------
+				//---------------------------------------------------------------------------------
 				ImGui::TableNextColumn();
 				if( ImGui::BeginTable("ImEntries", 3, ImGuiTableFlags_SizingFixedFit|ImGuiTableFlags_RowBg) )
 				{
@@ -256,9 +258,9 @@ void SampleTextures::Draw()
 					}
 					ImGui::EndTable();
 				}
-				//-----------------------------------------------------------------
+				//---------------------------------------------------------------------------------
 				// Demo of older NetImgui texture handling
-				//-----------------------------------------------------------------
+				//---------------------------------------------------------------------------------
 				ImGui::TableNextColumn();
 				if( ImGui::BeginTable("ImEntries", 3, ImGuiTableFlags_SizingFixedFit|ImGuiTableFlags_RowBg) )
 				{
@@ -304,21 +306,21 @@ void SampleTextures::InitImguiTexture()
 {
 	TexResImgui* ImTexObj(nullptr);
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EImguiTex::DefaultEmpty) = TexInfo("Empty", "Default empty texture displayed when requested texture is invalid");
-	ImTexObj = &GetTexResource(EImguiTex::DefaultEmpty).InitPixels(ImTextureFormat_RGBA32, 8, 8);
-	memset(ImTexObj->mImTexData.GetPixels(), 0, ImTexObj->mImTexData.GetSizeInBytes());	
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EImguiTex::DefaultEmpty)	= TexInfo("Empty", "Default empty texture displayed when requested texture is invalid");
+	ImTexObj							= &GetTexResource(EImguiTex::DefaultEmpty).InitPixels(ImTextureFormat_RGBA32, 8, 8);
+	memset(ImTexObj->mImTexData.GetPixels(), 0, ImTexObj->mImTexData.GetSizeInBytes());
 	ImTexObj->Create();
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EImguiTex::White) = TexInfo("White", "Simple white texture");
-	ImTexObj = &GetTexResource(EImguiTex::White).InitPixels(ImTextureFormat_RGBA32, 8, 8);
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EImguiTex::White)	= TexInfo("White", "Simple white texture");
+	ImTexObj						= &GetTexResource(EImguiTex::White).InitPixels(ImTextureFormat_RGBA32, 8, 8);
 	memset(ImTexObj->mImTexData.GetPixels(), 0xFFFFFFFF, ImTexObj->mImTexData.GetSizeInBytes());
 	ImTexObj->Create();
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EImguiTex::CreateDestroy) = TexInfo("Texture", "Destroy", "Create and Destroy a color texture");
-	ImTexObj = &GetTexResource(EImguiTex::CreateDestroy).InitPixels(ImTextureFormat_RGBA32, 64, 64);
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EImguiTex::CreateDestroy)	= TexInfo("Texture", "Destroy", "Create and Destroy a color texture");
+	ImTexObj								= &GetTexResource(EImguiTex::CreateDestroy).InitPixels(ImTextureFormat_RGBA32, 64, 64);
 	for (int y(0); y < ImTexObj->mImTexData.Height; ++y)
 	{
 		uint8_t* pPixRow = static_cast<uint8_t*>(ImTexObj->mImTexData.GetPixelsAt(0,y));
@@ -332,9 +334,9 @@ void SampleTextures::InitImguiTexture()
 	}
 	ImTexObj->Create();
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EImguiTex::Update) = TexInfo("Partial", "Update", "Demonstration of partial texture update support with Dear ImGui backend");
-	ImTexObj = &GetTexResource(EImguiTex::Update).InitPixels(ImTextureFormat_RGBA32, 64, 64);
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EImguiTex::Update)	= TexInfo("Partial", "Update", "Demonstration of partial texture update support with Dear ImGui backend");
+	ImTexObj						= &GetTexResource(EImguiTex::Update).InitPixels(ImTextureFormat_RGBA32, 64, 64);
 	for (int y(0); y < ImTexObj->mImTexData.Height; ++y)
 	{
 		uint8_t* pPixRow = static_cast<uint8_t*>(ImTexObj->mImTexData.GetPixelsAt(0,y));
@@ -351,7 +353,7 @@ void SampleTextures::InitImguiTexture()
 
 //=================================================================================================
 // Initialize the Textures we want to manually manage ourselves.
-// This entail manually creating,destroying the GPU texture resources and sending them 
+// This entail manually creating,destroying the GPU texture resources and sending them
 // to the NetImgui Server (unlike the Dear ImGui 1.92+ texture support)
 //
 // Some texture formats are currently not supported by the Sample Dear ImGui backend, so they
@@ -363,9 +365,9 @@ void SampleTextures::InitUserTexture()
 {
 	TexResUser* imTexInfo(nullptr);
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EUserTex::RGBA32) = TexInfo("RGBA8", "Standard RGBA8 texture");
-	imTexInfo = &GetTexResource(EUserTex::RGBA32).InitPixels(NetImgui::eTexFormat::kTexFmtRGBA8, 64, 64);
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EUserTex::RGBA32)	= TexInfo("RGBA8", "Standard RGBA8 texture");
+	imTexInfo						= &GetTexResource(EUserTex::RGBA32).InitPixels(NetImgui::eTexFormat::kTexFmtRGBA8, 64, 64);
 	for (int y(0); y < imTexInfo->mHeight; ++y)
 	{
 		uint8_t* pPixRow = &imTexInfo->mPixels[y*imTexInfo->mWidth*4];
@@ -378,23 +380,23 @@ void SampleTextures::InitUserTexture()
 	}
 	imTexInfo->Create();
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EUserTex::White) = TexInfo("White", "Simple white texture");
-	imTexInfo = &GetTexResource(EUserTex::White).InitPixels(NetImgui::eTexFormat::kTexFmtRGBA8, 8, 8);
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EUserTex::White)	= TexInfo("White", "Simple white texture");
+	imTexInfo					= &GetTexResource(EUserTex::White).InitPixels(NetImgui::eTexFormat::kTexFmtRGBA8, 8, 8);
 	memset(&imTexInfo->mPixels[0], 0xFFFFFFFF, imTexInfo->GetSizeInBytes());
 	imTexInfo->Create();
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EUserTex::CreateDestroy) = TexInfo("Texture", "Destroy", "Create and Destroy a color texture (just like de Dear Imgui entry)");
-	imTexInfo = &GetTexResource(EUserTex::CreateDestroy).InitPixels(NetImgui::eTexFormat::kTexFmtRGBA8, 64, 64);
-	ImTextureData& ImSource = GetTexResource(EImguiTex::CreateDestroy).mImTexData; //Re-using the same pixels values as ImguiRes entry
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EUserTex::CreateDestroy)	= TexInfo("Texture", "Destroy", "Create and Destroy a color texture (just like de Dear Imgui entry)");
+	imTexInfo							= &GetTexResource(EUserTex::CreateDestroy).InitPixels(NetImgui::eTexFormat::kTexFmtRGBA8, 64, 64);
+	ImTextureData& ImSource				= GetTexResource(EImguiTex::CreateDestroy).mImTexData; //Re-using the same pixels values as ImguiRes entry
 	memcpy(&imTexInfo->mPixels[0], ImSource.GetPixels(), ImSource.GetSizeInBytes());
 	imTexInfo->Create();
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EUserTex::Alpha8) = TexInfo("Alpha8", "Showcase a single channel support.\nNote: It currently ony works on NetImgui, not on local display.");
-	GetTexInfo(EUserTex::Alpha8).mRemoteOnly = true;
-	imTexInfo = &GetTexResource(EUserTex::Alpha8).InitPixels(NetImgui::eTexFormat::kTexFmtA8, 64, 64);
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EUserTex::Alpha8)				= TexInfo("Alpha8", "Showcase a single channel support.\nNote: It currently ony works on NetImgui, not on local display.");
+	GetTexInfo(EUserTex::Alpha8).mRemoteOnly	= true;
+	imTexInfo									= &GetTexResource(EUserTex::Alpha8).InitPixels(NetImgui::eTexFormat::kTexFmtA8, 64, 64);
 	for (int y(0); y < imTexInfo->mHeight; ++y)
 	{
 		uint8_t* pPixRow = &imTexInfo->mPixels[y*imTexInfo->mWidth];
@@ -404,10 +406,10 @@ void SampleTextures::InitUserTexture()
 	}
 	imTexInfo->Create();
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EUserTex::DoubleSend) = TexInfo("Double Update", "Test", "Test creating same texture with different data twice one frame.\nTexture should stay the same.\nThis test ensure the Client and Server code handles it properly");
-	GetTexInfo(EUserTex::DoubleSend).mRemoteOnly = true;
-	imTexInfo = &GetTexResource(EUserTex::DoubleSend).InitPixels(NetImgui::eTexFormat::kTexFmtRGBA8, 64, 64);
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EUserTex::DoubleSend)				= TexInfo("Double Update", "Test", "Test creating same texture with different data twice one frame.\nTexture should stay the same.\nThis test ensure the Client and Server code handles it properly");
+	GetTexInfo(EUserTex::DoubleSend).mRemoteOnly	= true;
+	imTexInfo										= &GetTexResource(EUserTex::DoubleSend).InitPixels(NetImgui::eTexFormat::kTexFmtRGBA8, 64, 64);
 	for (int y(0); y < imTexInfo->mHeight; ++y)
 	{
 		uint8_t* pPixRow = &imTexInfo->mPixels[y*imTexInfo->mWidth*4];
@@ -420,47 +422,47 @@ void SampleTextures::InitUserTexture()
 	}
 	imTexInfo->Create();
 
-	//-------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 #if TEXTURE_CUSTOM_SAMPLE
-	GetTexInfo(EUserTex::CustomA) = TexInfo("CustomA", "Currently Unsupported");
-	GetTexInfo(EUserTex::CustomA).mRemoteOnly = true;
-	imTexInfo = &GetTexResource(EUserTex::CustomA).InitPixels(NetImgui::eTexFormat::kTexFmtA8, 64, 1);
-	//=================================================================================================
+	GetTexInfo(EUserTex::CustomA)				= TexInfo("CustomA", "Currently Unsupported");
+	GetTexInfo(EUserTex::CustomA).mRemoteOnly	= true;
+	imTexInfo									= &GetTexResource(EUserTex::CustomA).InitPixels(NetImgui::eTexFormat::kTexFmtA8, 64, 1);
+	//=============================================================================================
 	// Note: Example of user adding their own custom texture format
-	//		 It needs to be handled by adding the code in NetImguiServer 
+	//		 It needs to be handled by adding the code in NetImguiServer
 	//		 inside the 'ProcessTexture_Custom' function.
-	//		 If user change the Server function, then this sample code won't 
-	//		 be compatible anymore. 
+	//		 If user change the Server function, then this sample code won't
+	//		 be compatible anymore.
 	#if 0
 		CustomTextureDataA customTextrueData;
-		customTextrueData.m_ColorStart	= ImColor(0.2f,0.2f,1.f,1.f);
-		customTextrueData.m_ColorEnd	= ImColor(1.f,0.2f,0.2f,1.f);
-		constexpr uint32_t Width		= 8;
-		constexpr uint32_t Height		= 8;
-		uint8_t pixelData[Width * Height * 4]={};
+		customTextrueData.m_ColorStart			= ImColor(0.2f,0.2f,1.f,1.f);
+		customTextrueData.m_ColorEnd			= ImColor(1.f,0.2f,0.2f,1.f);
+		constexpr uint32_t Width				= 8;
+		constexpr uint32_t Height				= 8;
+		uint8_t pixelData[Width * Height * 4]	= {};
 		TextureCreate(pixelData, Width, Height, mCustomTextureView[static_cast<int>(eTexFmt)]);	// For local display
 		NetImgui::SendDataTexture(TextureCastFromPtr(mCustomTextureView[static_cast<int>(eTexFmt)]), &customTextrueData, Width, Height, eTexFmt, sizeof(CustomTextureDataA));	// For remote display
 	#endif
 
-	GetTexInfo(EUserTex::CustomB) = TexInfo("CustomB", "Currently Unsupported");
-	GetTexInfo(EUserTex::CustomB).mRemoteOnly = true;
-	imTexInfo = &GetTexResource(EUserTex::CustomB).InitPixels(NetImgui::eTexFormat::kTexFmtA8, 64, 1);
+	GetTexInfo(EUserTex::CustomB)				= TexInfo("CustomB", "Currently Unsupported");
+	GetTexInfo(EUserTex::CustomB).mRemoteOnly	= true;
+	imTexInfo									= &GetTexResource(EUserTex::CustomB).InitPixels(NetImgui::eTexFormat::kTexFmtA8, 64, 1);
 #endif
 
-	//-------------------------------------------------------------------------
-	GetTexInfo(EUserTex::Invalid) = TexInfo("Invalid", "Test being able to use an invalid Texture ID on NetImgui, without any issue (would crash on local display)");
-	GetTexInfo(EUserTex::Invalid).mRemoteOnly = true;
+	//---------------------------------------------------------------------------------------------
+	GetTexInfo(EUserTex::Invalid)				= TexInfo("Invalid", "Test being able to use an invalid Texture ID on NetImgui, without any issue (would crash on local display)");
+	GetTexInfo(EUserTex::Invalid).mRemoteOnly	= true;
 }
 
-//==================================================================================================
+//=================================================================================================
 // Utility method to show all informated related to a single texture entry
 //-------------------------------------------------------------------------------------------------
 // @return: True when the associated action button has been clicked
 bool SampleTextures::DrawTextureInfo(const TexInfo& TextureInfo)
-//==================================================================================================
-{	
+//=================================================================================================
+{
 	constexpr float kBtnWidth	= 150.f;
-	constexpr float kTexWidth 	= 64.f;
+	constexpr float kTexWidth	= 64.f;
 	constexpr float kTexHeight	= 48.f;
 	bool BtnPress				= false;
 	if(TextureInfo.mName[0] != 0)
@@ -522,17 +524,17 @@ void SampleTextures::DemoImActionCreateDestroy()
 void SampleTextures::DemoImActionPartialUpdate()
 //=================================================================================================
 {
-	TexResImgui& TexEntry 	= GetTexResource(EImguiTex::Update);
-	ImTextureData& texData 	= TexEntry.mImTexData;
-	constexpr uint32_t kUpdateCount = 4;
-	constexpr uint32_t kOffsetXY[kUpdateCount][2]={{0,0}, {1,0}, {1,1}, {0,1}};
-	constexpr uint32_t kColors[kUpdateCount]={0xFFFFFFFF, 0xFF0000FF, 0xFF00FF00, 0xFFFF0000}; // ABGR format
+	TexResImgui& TexEntry							= GetTexResource(EImguiTex::Update);
+	ImTextureData& texData							= TexEntry.mImTexData;
+	constexpr uint32_t kUpdateCount					= 4;
+	constexpr uint32_t kOffsetXY[kUpdateCount][2]	= {{0,0}, {1,0}, {1,1}, {0,1}};
+	constexpr uint32_t kColors[kUpdateCount]		= {0xFFFFFFFF, 0xFF0000FF, 0xFF00FF00, 0xFFFF0000}; // ABGR format
 	int updateX, updateY;
 	int updateW = texData.Width/4;
 	int updateH = texData.Height/4;
 	for(uint32_t i(0); i<kUpdateCount; ++i)
 	{
-		uint32_t NewColor 	= kColors[(mActionPartialUpdateCount+kUpdateCount-i)%kUpdateCount];
+		uint32_t NewColor	= kColors[(mActionPartialUpdateCount+kUpdateCount-i)%kUpdateCount];
 		updateX				= texData.Width/2	+ kOffsetXY[i][0] * updateW;
 		updateY				= texData.Height/2	+ kOffsetXY[i][1] * updateH;
 		for (int y = 0; y < updateH; ++y)
@@ -566,18 +568,17 @@ void SampleTextures::DemoUserActionCreateDestroy()
 	}
 }
 
-
 //=================================================================================================
 // Test case of sending 4 texture update commands to NetImgui Server, in the same frame
 // This is to potential problems with the library
 void SampleTextures::DemoUserActionDoubleSend()
 //=================================================================================================
 {
-	TexResUser& texInfoRGBA 	= GetTexResource(EUserTex::RGBA32);
+	TexResUser& texInfoRGBA		= GetTexResource(EUserTex::RGBA32);
 	TexResUser& texInfoDouble	= GetTexResource(EUserTex::DoubleSend);
-	
-	// Re-used the pixel info of another texture with the DoulbeSend TextureID, 
-	// then re-send the original data. This happens consecutively in the same frame 
+
+	// Re-used the pixel info of another texture with the DoulbeSend TextureID,
+	// then re-send the original data. This happens consecutively in the same frame
 	// and texture appearance should stay the same
 	NetImgui::SendDataTexture(texInfoDouble.mTextureId, texInfoRGBA.mPixels.Data, texInfoRGBA.mWidth, texInfoRGBA.mHeight, texInfoRGBA.mFormat);
 	NetImgui::SendDataTexture(texInfoDouble.mTextureId, texInfoDouble.mPixels.Data, texInfoDouble.mWidth, texInfoDouble.mHeight, texInfoDouble.mFormat);
@@ -586,15 +587,15 @@ void SampleTextures::DemoUserActionDoubleSend()
 //=================================================================================================
 // Note: This is a 2nd example of user adding their own texture format.
 //		 This one send the current time, and a sin wave is image generated.
-//		 It needs to be handled by adding the code in NetImguiServer 
+//		 It needs to be handled by adding the code in NetImguiServer
 //		 inside the 'ProcessTexture_Custom' function.
-//		 If user change the Server function, then this sample code won't 
-//		 be compatible anymore. 
+//		 If user change the Server function, then this sample code won't
+//		 be compatible anymore.
 void SampleTextures::UpdateCustomTexture()
 //=================================================================================================
 {
 #if TEXTURE_CUSTOM_SAMPLE
-	#if 0			
+	#if 0
 	CustomTextureDataB customTextureData;
 	customTextureData.m_TimeUS = static_cast<uint64_t>(ImGui::GetTime() * 1000.f * 1000.f);
 	NetImgui::SendDataTexture(ImTextureID(0x02020202), &customTextureData, 128, 64, NetImgui::eTexFormat::kTexFmtCustom, sizeof(customTextureData));
@@ -607,4 +608,3 @@ void SampleTextures::UpdateCustomTexture()
 	#endif
 #endif
 }
-

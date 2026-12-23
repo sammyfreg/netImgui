@@ -1,7 +1,7 @@
 //=================================================================================================
-// SAMPLE 
+// SAMPLE
 //-------------------------------------------------------------------------------------------------
-// Common code shared by all samples 
+// Common code shared by all samples
 //=================================================================================================
 
 #include <NetImgui_Api.h>
@@ -63,11 +63,11 @@ void Base::Shutdown()
 //=================================================================================================
 void Base::AddFont()
 {
-	constexpr float kFontPixelSize = 16.f;
-	ImFontConfig FontConfig = {};
+	constexpr float kFontPixelSize	= 16.f;
+	ImFontConfig FontConfig			= {};
 // Using Roboto Font for prettier results
 #if 1
-	//Note: Using memcpy to avoid warnings related to OS string copy variations, 
+	//Note: Using memcpy to avoid warnings related to OS string copy variations,
 	//		and cannot rely on 'NetImgui::Internal::StringCopy' that can handle this problem
 	//		because 'SampleDisabled' couln't compile properly
 	const char FontName[] = "Roboto Medium";
@@ -75,8 +75,8 @@ void Base::AddFont()
 	ImGui::GetIO().Fonts->AddFontFromMemoryCompressedTTF(Roboto_Medium_compressed_data, Roboto_Medium_compressed_size, kFontPixelSize, &FontConfig);
 
 // But can as easily rely on the default font
-#else 
-	FontConfig.SizePixels 	= kFontPixelSize;
+#else
+	FontConfig.SizePixels	= kFontPixelSize;
 	FontAtlas->AddFontDefault(&FontConfig);
 #endif
 }
@@ -85,18 +85,18 @@ void Base::AddFont()
 // Draw_Connect
 //-------------------------------------------------------------------------------------------------
 // Function called by all samples, to display the Connection Options, and some other default
-// MainMenu entries. 
+// MainMenu entries.
 //=================================================================================================
 void Base::Draw_Connect()
 {
 #if NETIMGUI_ENABLED
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3,6) );
 	if( ImGui::BeginMainMenuBar() )
-	{				
+	{
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(ImVec4(0.1, 1, 0.1, 1), "%s", mSampleName);
 		ImGui::SameLine(0,32);
-		
+
 		//-----------------------------------------------------------------------------------------
 		if( NetImgui::IsConnected() )
 		//-----------------------------------------------------------------------------------------
@@ -104,13 +104,13 @@ void Base::Draw_Connect()
 			ImGui::TextUnformatted("Status: Connected");
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3, 3));
 			ImGui::SetCursorPosY(3);
-			if( ImGui::Button(" Disconnect ") ) 
+			if( ImGui::Button(" Disconnect ") )
 			{
 				NetImgui::Disconnect();
 			}
 			ImGui::PopStyleVar();
 		}
-		
+
 		//-----------------------------------------------------------------------------------------
 		else if( NetImgui::IsConnectionPending() )
 		//-----------------------------------------------------------------------------------------
@@ -167,8 +167,8 @@ void Base::Draw_Connect()
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("Start listening for a connection request by a remote netImgui server, on the provided Port.");
 		}
-		
-		ImGui::SameLine(0,40);	
+
+		ImGui::SameLine(0,40);
 		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.8,0.8,0.8,0.9) );
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3, 3));
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, mbShowDemoWindow ? 1.f : 0.f);

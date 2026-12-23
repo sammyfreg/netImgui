@@ -5,7 +5,7 @@
 //=================================================================================================
 
 // Defining this value before '#include <NetImgui_Api.h>', also load all 'NetImgui' client sources
-// It should only be done in 1 source file (to avoid duplicate symbol at link time), 
+// It should only be done in 1 source file (to avoid duplicate symbol at link time),
 // other location can still include 'NetImgui_Api.h', but without using the define
 #define NETIMGUI_IMPLEMENTATION
 #include <NetImgui_Api.h>
@@ -18,7 +18,7 @@ class SampleCompression : public Sample::Base
 {
 public:
 					SampleCompression();
-	virtual void 	Draw() override;
+	virtual void	Draw() override;
 protected:
 	void			Draw_ExtraWindow(const char* name, const ImVec2& pos);
 };
@@ -33,10 +33,11 @@ Sample::Base& GetSample()
 	return sample;
 }
 
-extern uint64_t gMetric_SentDataCompressed;
-extern uint64_t gMetric_SentDataUncompressed;
-static float	gMetric_SentDataTimeUS	= 0.f;
-static bool		gMetric_ConnectTo		= false;
+extern uint64_t	gMetric_SentDataCompressed;
+extern uint64_t	gMetric_SentDataUncompressed;
+static float		gMetric_SentDataTimeUS	= 0.f;
+static bool			gMetric_ConnectTo		= false;
+
 //=================================================================================================
 // Replacement of original NetImgui 'Communications_Loop' used to exchange data with server.
 // Used to insert some metrics for our sample timing with/without compression
@@ -44,22 +45,22 @@ static bool		gMetric_ConnectTo		= false;
 //=================================================================================================
 using namespace NetImgui::Internal::Client;
 void CustomCommunicationsClient(void* pClientVoid)
-{	
+{
 	IM_ASSERT(pClientVoid != nullptr);
 	ClientInfo* pClient				= reinterpret_cast<ClientInfo*>(pClientVoid);
-	pClient->mbClientThreadActive 	= true;
+	pClient->mbClientThreadActive	= true;
 
-	//=============================================================================
+	//=============================================================================================
 	//@SAMPLE_EDIT
 	// 'Communications_Initialize' claims the current connection generation, so the epoch
 	// must be read back after it, to detect a Disconnect() request issued from now on
 	bool bConnected					= Communications_Initialize(*pClient);
 	const uint32_t connectionEpoch	= pClient->mConnectionEpochActive.load();
-	//=============================================================================	
+	//=============================================================================================
 
 	while( bConnected && !pClient->ConnectionIsTerminated(connectionEpoch) )
 	{
-		//=============================================================================
+		//=========================================================================================
 		//@SAMPLE_EDIT
 		// Making sure the Communications_Incoming sleeping when there's no data,
 		// is not included in timing stats
@@ -73,17 +74,17 @@ void CustomCommunicationsClient(void* pClientVoid)
 			std::this_thread::yield();
 		}
 		startComs = std::chrono::steady_clock::now();
-		//=============================================================================
+		//=========================================================================================
 
 		Communications_Outgoing(*pClient);
 		Communications_Incoming(*pClient);
 
-		//=============================================================================
+		//=========================================================================================
 		//@SAMPLE_EDIT
 		constexpr float kHysteresis	= 1.f; // out of 100
 		auto elapsed				= std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - startComs);
 		gMetric_SentDataTimeUS		= (gMetric_SentDataTimeUS*(100.f-kHysteresis) + static_cast<float>(elapsed.count()) / 1000.f * kHysteresis) / 100.f;
-		//=============================================================================
+		//=========================================================================================
 	}
 
 	Network::SocketInfo* pSocket = pClient->mpSocketComs.exchange(nullptr);
@@ -102,31 +103,31 @@ void CustomThreadLauncher(void ComFunctPtr(void*), void* pClient)
 {
 // Visual Studio 2017 generate this warning on std::thread, avoid the warning preventing build
 #if defined(_MSC_VER) && (_MSC_VER < 1920)
-	#pragma warning	(push)		
+	#pragma warning	(push)
 	#pragma warning (disable: 4625)		// 'std::_LaunchPad<_Target>' : copy constructor was implicitly defined as deleted
 	#pragma warning (disable: 4626)		// 'std::_LaunchPad<_Target>' : assignment operator was implicitly defined as deleted
 #endif
-	//=========================================================================================
-	// @SAMPLE_EDIT	
+	//=============================================================================================
+	// @SAMPLE_EDIT
 	if( ComFunctPtr == NetImgui::Internal::Client::CommunicationsConnect ){
 		std::thread(CustomCommunicationsClient, pClient).detach();
 		gMetric_ConnectTo = true;
 		return;
 	}
 	gMetric_ConnectTo = false;
-	//=========================================================================================
+	//=============================================================================================
 	std::thread(ComFunctPtr, pClient).detach();
 
 #if defined(_MSC_VER) && (_MSC_VER < 1920)
 	#pragma warning	(pop)
-#endif	
+#endif
 }
 
 //=================================================================================================
 // CONSTRUCTOR
 //=================================================================================================
-SampleCompression::SampleCompression() 
-: Base("SampleCompression") 
+SampleCompression::SampleCompression()
+: Base("SampleCompression")
 {
 	mCallback_ThreadLaunch = CustomThreadLauncher;
 }
@@ -169,7 +170,7 @@ void SampleCompression::Draw()
 		sStatsCompressed				= gMetric_SentDataCompressed;
 		sStatsUncompressed				= gMetric_SentDataUncompressed;
 	}
-	
+
 	//---------------------------------------------------------------------------------------------
 	// (1) Start a new Frame.
 	// Note:	With ImGui 1.81+ NetImgui can automatically intercept Imgui::NewFrame/Render. This
@@ -179,9 +180,9 @@ void SampleCompression::Draw()
 	//---------------------------------------------------------------------------------------------
 	ImGui::NewFrame();
 
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// (2) Draw ImGui Content
-	//-----------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	Base::Draw_Connect(); //Note: Connection to remote server done in there
 
 	ImGui::SetNextWindowPos(ImVec2(32,48), ImGuiCond_Once);
@@ -195,10 +196,10 @@ void SampleCompression::Draw()
 							"\n\nCompression is based on sending only the difference from previous frame and is affected by dynamic content (work best with static content).");
 		ImGui::NewLine();
 
-		const char* compressionModeNames[]={"Disabled", "Enabled", "Server Setting"};
-		const char* compressionModeTips[]={
-			"Ignore Server compression setting and force disable compression", 
-			"Ignore Server compression setting and force enable compression", 
+		const char* compressionModeNames[]	= {"Disabled", "Enabled", "Server Setting"};
+		const char* compressionModeTips[]	= {
+			"Ignore Server compression setting and force disable compression",
+			"Ignore Server compression setting and force enable compression",
 			"(Default setting)\nUse Server compression Setting. Can be found under 'Settings->Use Compression'"
 		};
 		int compressionMode = static_cast<int>(NetImgui::GetCompressionMode());
@@ -241,14 +242,14 @@ void SampleCompression::Draw()
 	Draw_ExtraWindow("Extra Window 1", ImVec2(500,48));
 	Draw_ExtraWindow("Extra Window 2", ImVec2(600,148));
 	Draw_ExtraWindow("Extra Window 3", ImVec2(700,248));
-		
+
 	//---------------------------------------------------------------------------------------------
 	// (3) Finish the frame
 	// Note:	Same note as in (1)
 	//---------------------------------------------------------------------------------------------
 	{
 		constexpr float kHysteresis	= 1.f; // out of 100
-		auto timeBeforeRender	= std::chrono::steady_clock::now();
+		auto timeBeforeRender		= std::chrono::steady_clock::now();
 		ImGui::Render();
 		auto elapsedRender		= std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - timeBeforeRender);
 		sMetric_RenderTimeUS	= (sMetric_RenderTimeUS*(100.f-kHysteresis) + static_cast<float>(elapsedRender.count()) / 1000.f * kHysteresis) / 100.f;
@@ -281,4 +282,3 @@ void SampleCompression::Draw_ExtraWindow(const char* name, const ImVec2& pos)
 	}
 	ImGui::End();
 }
-

@@ -11,4 +11,4 @@ namespace NetImguiServer { namespace UI
 	void						DrawCenteredBackground( const App::ServerTexture* Texture, const ImVec4& tint=ImVec4(1.f,1.f,1.f,1.f));
 	float						GetDisplayFPS();
 	const App::ServerTexture*	GetBackgroundTexture();
-}} //namespace NetImguiServer { namespace UI
+}} // namespace NetImguiServer { namespace UI

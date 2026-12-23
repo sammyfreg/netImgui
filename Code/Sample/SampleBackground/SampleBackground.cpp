@@ -47,7 +47,7 @@ bool SampleBackground::Startup()
 	mTexture.InitPixels(ImTextureFormat::ImTextureFormat_RGBA32, 256, 256);
 	for (int y(0); y < mTexture.mImTexData.Height; ++y)
 	{
-		uint32_t* pPixRow 	= static_cast<uint32_t*>(mTexture.mImTexData.GetPixelsAt(0,y));
+		uint32_t* pPixRow	= static_cast<uint32_t*>(mTexture.mImTexData.GetPixelsAt(0,y));
 		float offsetY		= static_cast<float>(y) - static_cast<float>(kSize/2);
 		for (int x(0); x < kSize; ++x)
 		{
@@ -80,7 +80,7 @@ void SampleBackground::Draw()
 	// (1) Start a new Frame
 	//---------------------------------------------------------------------------------------------
 	if (NetImgui::NewFrame(true))
-	{		
+	{
 		//-----------------------------------------------------------------------------------------
 		// (2) Draw ImGui Content
 		//-----------------------------------------------------------------------------------------
@@ -90,13 +90,13 @@ void SampleBackground::Draw()
 		ImGui::SetNextWindowSize(ImVec2(400, 400), ImGuiCond_Once);
 		if (ImGui::Begin("Sample Background", nullptr))
 		{
-			ImGui::TextColored(ImVec4(0.1, 1, 0.1, 1), "Demonstration of NetImgui's Background settings.");	
+			ImGui::TextColored(ImVec4(0.1, 1, 0.1, 1), "Demonstration of NetImgui's Background settings.");
 			static ImVec4 sBgColor(0.2f,0.2f,0.2f,1.f);
 			static ImVec4 sTextureTint(1,1,1,0.5f);
 			static bool sUseTextureOverride(false);
 			bool bChanged(false);
 			bChanged |= ImGui::ColorEdit4("Background", reinterpret_cast<float*>(&sBgColor), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB | ImGuiColorEditFlags_PickerHueWheel);
-			bChanged |= ImGui::ColorEdit4("Logo Tint", reinterpret_cast<float*>(&sTextureTint), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB | ImGuiColorEditFlags_PickerHueWheel);			
+			bChanged |= ImGui::ColorEdit4("Logo Tint", reinterpret_cast<float*>(&sTextureTint), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB | ImGuiColorEditFlags_PickerHueWheel);
 			bChanged |= ImGui::Checkbox("Replace Background Texture", &sUseTextureOverride);
 			ImGui::Image(mTexture.mImTexRef, ImVec2(64,64));
 			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.5f, 0.5f, 1.f));
@@ -107,7 +107,7 @@ void SampleBackground::Draw()
 				if( sUseTextureOverride ){
 					NetImgui::SetBackground(sBgColor, sTextureTint, mTexture.mImTexRef);
 				}
-				else{ 
+				else{
 					NetImgui::SetBackground(sBgColor, sTextureTint);
 				}
 			}
@@ -121,4 +121,3 @@ void SampleBackground::Draw()
 		NetImgui::EndFrame();
 	}
 }
-

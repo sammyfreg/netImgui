@@ -1,4 +1,3 @@
-
 #include "NetImgui_Network.h"
 
 namespace NetImgui { namespace Internal { namespace Client {

@@ -6,7 +6,7 @@
 #include "NetImgui_Network.h"
 #include "NetImgui_CmdPackets.h"
 
-namespace NetImgui { namespace Internal { namespace Client 
+namespace NetImgui { namespace Internal { namespace Client
 {
 
 // How long the communication thread idles when there is nothing to send or
@@ -29,30 +29,30 @@ void SavedImguiContext::Save(ImGuiContext* copyFrom)
 	mBackendRendererName	= sourceIO.BackendRendererName;
 	mDrawMouse				= sourceIO.MouseDrawCursor;
 #if NETIMGUI_HAS_VIEWPORT_DPI
-	mAutoDPIConfig 			= sourceIO.ConfigDpiScaleFonts;
+	mAutoDPIConfig			= sourceIO.ConfigDpiScaleFonts;
 #endif
 #if !NETIMGUI_IMGUI_TEXTURES_ENABLED
 	mOldFontGeneratedSize	= sourceIO.Fonts->Fonts.Size > 0 ? sourceIO.Fonts->Fonts[0]->FontSize : 13.f; // Save size to restore the font to original size
 	mOldFontGlobalScale		= sourceIO.FontGlobalScale;
 #endif
-	
+
 #if IMGUI_VERSION_NUM < 18700
 	memcpy(mKeyMap, sourceIO.KeyMap, sizeof(mKeyMap));
 #endif
 #if IMGUI_VERSION_NUM < 19110
-	mGetClipboardTextFn		= sourceIO.GetClipboardTextFn;
-    mSetClipboardTextFn		= sourceIO.SetClipboardTextFn;
-    mClipboardUserData		= sourceIO.ClipboardUserData;
+	mGetClipboardTextFn			= sourceIO.GetClipboardTextFn;
+	mSetClipboardTextFn			= sourceIO.SetClipboardTextFn;
+	mClipboardUserData			= sourceIO.ClipboardUserData;
 #else
 	ImGuiPlatformIO& plaformIO	= ImGui::GetPlatformIO();
 	mGetClipboardTextFn			= plaformIO.Platform_GetClipboardTextFn;
-    mSetClipboardTextFn			= plaformIO.Platform_SetClipboardTextFn;
-    mClipboardUserData			= plaformIO.Platform_ClipboardUserData;
+	mSetClipboardTextFn			= plaformIO.Platform_SetClipboardTextFn;
+	mClipboardUserData			= plaformIO.Platform_ClipboardUserData;
 #endif
 }
 
 void SavedImguiContext::Restore(ImGuiContext* copyTo)
-{	
+{
 	ScopedImguiContext scopedContext(copyTo);
 	ImGuiIO& destIO				= ImGui::GetIO();
 	mSavedContext				= false;
@@ -65,20 +65,20 @@ void SavedImguiContext::Restore(ImGuiContext* copyTo)
 	destIO.FontGlobalScale		= mOldFontGlobalScale;
 #endif
 #if NETIMGUI_HAS_VIEWPORT_DPI
-	destIO.ConfigDpiScaleFonts 	= mAutoDPIConfig;
+	destIO.ConfigDpiScaleFonts	= mAutoDPIConfig;
 #endif
 #if IMGUI_VERSION_NUM < 18700
 	memcpy(destIO.KeyMap, mKeyMap, sizeof(destIO.KeyMap));
 #endif
 #if IMGUI_VERSION_NUM < 19110
-	destIO.GetClipboardTextFn	= mGetClipboardTextFn;
-    destIO.SetClipboardTextFn	= mSetClipboardTextFn;
-	destIO.ClipboardUserData	= mClipboardUserData;
+	destIO.GetClipboardTextFn				= mGetClipboardTextFn;
+	destIO.SetClipboardTextFn				= mSetClipboardTextFn;
+	destIO.ClipboardUserData				= mClipboardUserData;
 #else
 	ImGuiPlatformIO& plaformIO				= ImGui::GetPlatformIO();
-	plaformIO.Platform_GetClipboardTextFn 	= mGetClipboardTextFn;
-    plaformIO.Platform_SetClipboardTextFn 	= mSetClipboardTextFn;
-    plaformIO.Platform_ClipboardUserData 	= mClipboardUserData;
+	plaformIO.Platform_GetClipboardTextFn	= mGetClipboardTextFn;
+	plaformIO.Platform_SetClipboardTextFn	= mSetClipboardTextFn;
+	plaformIO.Platform_ClipboardUserData	= mClipboardUserData;
 #endif
 }
 
@@ -100,7 +100,6 @@ static const char* GetClipboardTextFn_NetImguiImpl(ImGuiContext* ctx)
 	return pClient && pClient->mpCmdClipboard ? pClient->mpCmdClipboard->mContentUTF8.Get() : nullptr;
 }
 #endif
-
 
 //=================================================================================================
 // SET CLIPBOARD
@@ -132,7 +131,7 @@ void Communications_Incoming_Input(ClientInfo& client)
 {
 	auto pCmdInput					= static_cast<CmdInput*>(client.mPendingRcv.pCommand);
 	client.mPendingRcv.bAutoFree	= false; // Taking ownership of the data
-	client.mDesiredFps 				= pCmdInput->mDesiredFps > 0.f ? pCmdInput->mDesiredFps : 0.f;
+	client.mDesiredFps				= pCmdInput->mDesiredFps > 0.f ? pCmdInput->mDesiredFps : 0.f;
 	size_t keyCount(pCmdInput->mKeyCharCount);
 	client.mPendingKeyIn.AddData(pCmdInput->mKeyChars, keyCount);
 	client.mPendingInputIn.Assign(pCmdInput);
@@ -178,7 +177,7 @@ void Communications_Outgoing_Textures(ClientInfo& client)
 // Transmit the current client background settings
 //=================================================================================================
 void Communications_Outgoing_Background(ClientInfo& client)
-{	
+{
 	CmdBackground* pPendingBackground = client.mPendingBackgroundOut.Release();
 	if( pPendingBackground )
 	{
@@ -197,7 +196,7 @@ void Communications_Outgoing_Frame(ClientInfo& client)
 	if( pPendingDraw )
 	{
 		pPendingDraw->mFrameIndex = client.mFrameIndex++;
-		//---------------------------------------------------------------------
+		//-----------------------------------------------------------------------------------------
 		// Apply delta compression to DrawCommand, when requested
 		if( pPendingDraw->mCompressed )
 		{
@@ -217,7 +216,7 @@ void Communications_Outgoing_Frame(ClientInfo& client)
 		}
 		client.mServerCompressionSkip = false;
 
-		//---------------------------------------------------------------------
+		//-----------------------------------------------------------------------------------------
 		// Ready to send command to server
 		pPendingDraw->ToOffsets();
 		client.mPendingSend.pCommand	= pPendingDraw;
@@ -266,9 +265,9 @@ bool Communications_Incoming(ClientInfo& client)
 		//-----------------------------------------------------------------------------------------
 		if( client.mPendingRcv.IsReady() )
 		{
-			client.mCmdPendingRead 		= CmdPendingRead();
-			client.mPendingRcv.pCommand	= &client.mCmdPendingRead;
-			client.mPendingRcv.bAutoFree= false;
+			client.mCmdPendingRead			= CmdPendingRead();
+			client.mPendingRcv.pCommand		= &client.mCmdPendingRead;
+			client.mPendingRcv.bAutoFree	= false;
 		}
 
 		//-----------------------------------------------------------------------------------------
@@ -277,15 +276,15 @@ bool Communications_Incoming(ClientInfo& client)
 		if( client.mPendingRcv.IsPending() )
 		{
 			Network::DataReceive(client.mpSocketComs, client.mPendingRcv);
-			
+
 			// Detected a new command bigger than header, allocate memory for it
-			if( client.mPendingRcv.pCommand->mSize > sizeof(CmdPendingRead) && 
+			if( client.mPendingRcv.pCommand->mSize > sizeof(CmdPendingRead) &&
 				client.mPendingRcv.pCommand == &client.mCmdPendingRead )
 			{
-				CmdPendingRead* pCmdHeader 	= reinterpret_cast<CmdPendingRead*>(netImguiSizedNew<uint8_t>(client.mPendingRcv.pCommand->mSize));
-				*pCmdHeader					= client.mCmdPendingRead;
-				client.mPendingRcv.pCommand	= pCmdHeader;
-				client.mPendingRcv.bAutoFree= true;
+				CmdPendingRead* pCmdHeader		= reinterpret_cast<CmdPendingRead*>(netImguiSizedNew<uint8_t>(client.mPendingRcv.pCommand->mSize));
+				*pCmdHeader						= client.mCmdPendingRead;
+				client.mPendingRcv.pCommand		= pCmdHeader;
+				client.mPendingRcv.bAutoFree	= true;
 			}
 		}
 
@@ -359,10 +358,10 @@ bool Communications_Outgoing(ClientInfo& client)
 	// @sammyfreg todo Could add a frame number awareness to avoid sending only textures with no stop
 	//---------------------------------------------------------------------------------------------
 	constexpr CmdHeader::eCommands kCommandsOrder[] = {
-		CmdHeader::eCommands::Texture, CmdHeader::eCommands::Background, 
+		CmdHeader::eCommands::Texture, CmdHeader::eCommands::Background,
 		CmdHeader::eCommands::Clipboard, CmdHeader::eCommands::ClientName, CmdHeader::eCommands::DrawFrame};
 	constexpr uint32_t kCommandCounts = IM_ARRAYSIZE(kCommandsOrder);
-	
+
 	uint32_t Index(0);
 	while( client.mPendingSend.IsReady() && Index<kCommandCounts )
 	{
@@ -394,18 +393,18 @@ bool Communications_Initialize(ClientInfo& client)
 	CmdVersion cmdVersionSend, cmdVersionRcv;
 	PendingCom PendingRcv, PendingSend;
 
-	client.mbComInitActive 		= true;
+	client.mbComInitActive		= true;
 	// Claim the current connection generation instead of clearing a shared disconnect flag,
 	// so a Disconnect() request issued from this point on is never swallowed by this attempt (see 'mConnectionEpoch')
 	uint32_t connectionEpoch = client.ConnectionStart();
 
-	//---------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Handshake confirming connection validity
-	//---------------------------------------------------------------------	
+	//---------------------------------------------------------------------------------------------
 	PendingRcv.pCommand = reinterpret_cast<CmdPendingRead*>(&cmdVersionRcv);
 	// Sleep instead of busy-waiting, and abort the handshake when the Server goes silent
-	const std::chrono::steady_clock::time_point handshakeTimeoutTime = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-	bool bHandshakeTimedOut = false;
+	const std::chrono::steady_clock::time_point handshakeTimeoutTime	= std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	bool bHandshakeTimedOut												= false;
 	while( !PendingRcv.IsDone() && !bHandshakeTimedOut && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
 	{
 		while( !client.ConnectionIsTerminated(connectionEpoch) && !bHandshakeTimedOut && !Network::DataReceivePending(client.mpSocketPending) ){
@@ -418,27 +417,27 @@ bool Communications_Initialize(ClientInfo& client)
 	}
 
 	bool bForceConnect	= client.mServerForceConnectEnabled && (cmdVersionRcv.mFlags & static_cast<uint8_t>(CmdVersion::eFlags::ConnectForce)) != 0;
-	bool bCanConnect 	= !PendingRcv.IsError() && 
-						  !bHandshakeTimedOut && // Never validate a handshake we gave up waiting on
-						  !client.ConnectionIsTerminated(connectionEpoch) && // A disconnect was requested while we were handshaking
-						  cmdVersionRcv.mType		== cmdVersionSend.mType && 
-						  cmdVersionRcv.mVersion	== cmdVersionSend.mVersion &&
-						  cmdVersionRcv.mWCharSize	== cmdVersionSend.mWCharSize &&
-						  (!client.IsConnected() || bForceConnect);
+	bool bCanConnect	= !PendingRcv.IsError() &&
+					!bHandshakeTimedOut && // Never validate a handshake we gave up waiting on
+					!client.ConnectionIsTerminated(connectionEpoch) && // A disconnect was requested while we were handshaking
+					cmdVersionRcv.mType		== cmdVersionSend.mType &&
+					cmdVersionRcv.mVersion	== cmdVersionSend.mVersion &&
+					cmdVersionRcv.mWCharSize	== cmdVersionSend.mWCharSize &&
+					(!client.IsConnected() || bForceConnect);
 
 	StringCopy(cmdVersionSend.mClientName, client.mName);
 	cmdVersionSend.mFlags			= client.IsConnected() && !bCanConnect ? static_cast<uint8_t>(CmdVersion::eFlags::IsConnected): 0;
 	cmdVersionSend.mFlags			|= client.IsConnected() && !client.mServerForceConnectEnabled ? static_cast<uint8_t>(CmdVersion::eFlags::IsUnavailable) : 0;
 	cmdVersionSend.mFlags			|= client.mFocusOnConnect ? static_cast<uint8_t>(CmdVersion::eFlags::FocusOnConnect) : 0;
-	
-	PendingSend.pCommand 	= reinterpret_cast<CmdPendingRead*>(&cmdVersionSend);
+
+	PendingSend.pCommand	= reinterpret_cast<CmdPendingRead*>(&cmdVersionSend);
 	while( !PendingSend.IsDone() ){
 		Network::DataSend(client.mpSocketPending, PendingSend);
 	}
 
-	//---------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Connection established, init client
-	//---------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	if( bCanConnect && !PendingSend.IsError() && (!client.IsConnected() || bForceConnect) )
 	{
 		Network::SocketInfo* pNewComSocket = client.mpSocketPending.exchange(nullptr);
@@ -465,7 +464,7 @@ bool Communications_Initialize(ClientInfo& client)
 		client.mPendingRcv					= PendingCom();
 		client.mPendingSend					= PendingCom();
 	}
-	
+
 	// Disconnect pending socket if init failed
 	Network::SocketInfo* SocketPending	= client.mpSocketPending.exchange(nullptr);
 	bool bValidConnection				= SocketPending == nullptr;
@@ -478,7 +477,7 @@ bool Communications_Initialize(ClientInfo& client)
 }
 
 //=================================================================================================
-// COMMUNICATIONS MAIN LOOP 
+// COMMUNICATIONS MAIN LOOP
 //=================================================================================================
 void Communications_Loop(void* pClientVoid)
 {
@@ -487,7 +486,7 @@ void Communications_Loop(void* pClientVoid)
 	// Run until the connection generation we were started for is terminated,
 	// instead of clearing a shared flag that could swallow a pending Disconnect() request (see 'mConnectionEpoch')
 	const uint32_t connectionEpoch	= pClient->mConnectionEpochActive.load();
-	pClient->mbClientThreadActive 	= true;
+	pClient->mbClientThreadActive	= true;
 
 	while( !pClient->ConnectionIsTerminated(connectionEpoch) )
 	{
@@ -506,7 +505,7 @@ void Communications_Loop(void* pClientVoid)
 	if (pSocket){
 		NetImgui::Internal::Network::Disconnect(pSocket);
 	}
-	pClient->mbClientThreadActive 	= false;
+	pClient->mbClientThreadActive	= false;
 }
 
 //=================================================================================================
@@ -523,7 +522,7 @@ void CommunicationsConnect(void* pClientVoid)
 }
 
 //=================================================================================================
-// COMMUNICATIONS HOST THREAD : Waiting NetImGuiServer reaching out to us. 
+// COMMUNICATIONS HOST THREAD : Waiting NetImGuiServer reaching out to us.
 //								Launch a new com loop when connection is established
 //=================================================================================================
 void CommunicationsHost(void* pClientVoid)
@@ -532,7 +531,7 @@ void CommunicationsHost(void* pClientVoid)
 	pClient->mbListenThreadActive	= true;
 	pClient->mbDisconnectListen		= false;
 	pClient->mpSocketListen			= pClient->mpSocketPending.exchange(nullptr);
-	
+
 	while( pClient->mpSocketListen.load() != nullptr && !pClient->mbDisconnectListen )
 	{
 		pClient->mpSocketPending = Network::ListenConnect(pClient->mpSocketListen);
@@ -543,13 +542,13 @@ void CommunicationsHost(void* pClientVoid)
 		std::this_thread::sleep_for(std::chrono::milliseconds(16));	// Prevents this thread from taking entire core, waiting on server connection requests
 	}
 
-	Network::SocketInfo* pSocket 	= pClient->mpSocketListen.exchange(nullptr);
+	Network::SocketInfo* pSocket	= pClient->mpSocketListen.exchange(nullptr);
 	NetImgui::Internal::Network::Disconnect(pSocket);
 	pClient->mbListenThreadActive	= false;
 }
 
 //=================================================================================================
-// Support of the Dear ImGui hooks 
+// Support of the Dear ImGui hooks
 // (automatic call to NetImgui::BeginFrame()/EndFrame() on ImGui::BeginFrame()/Imgui::Render()
 //=================================================================================================
 #if NETIMGUI_IMGUI_CALLBACK_ENABLED
@@ -573,7 +572,7 @@ void HookEndFrame(ImGuiContext*, ImGuiContextHook* hook)
 	}
 }
 
-#endif 	// NETIMGUI_IMGUI_CALLBACK_ENABLED
+#endif	// NETIMGUI_IMGUI_CALLBACK_ENABLED
 
 //=================================================================================================
 // CLIENT INFO Constructor
@@ -589,7 +588,7 @@ ClientInfo::ClientInfo()
 }
 
 //=================================================================================================
-// CLIENT INFO Constructor
+// CLIENT INFO Destructor
 //=================================================================================================
 ClientInfo::~ClientInfo()
 {
@@ -618,7 +617,7 @@ void ClientInfo::ContextInitialize()
 	hookNewframe.HookId		= 0;
 	hookNewframe.Type		= ImGuiContextHookType_NewFramePre;
 	hookNewframe.Callback	= HookBeginFrame;
-	hookNewframe.UserData	= this;	
+	hookNewframe.UserData	= this;
 	mhImguiHookNewframe		= ImGui::AddContextHook(mpContext, &hookNewframe);
 	hookEndframe.HookId		= 0;
 	hookEndframe.Type		= ImGuiContextHookType_RenderPost;
@@ -627,7 +626,7 @@ void ClientInfo::ContextInitialize()
 	mhImguiHookEndframe		= ImGui::AddContextHook(mpContext, &hookEndframe);
 #endif
 #if !NETIMGUI_IMGUI_TEXTURES_ENABLED
-	mbOldFontUploaded			= false;
+	mbOldFontUploaded		= false;
 #endif
 }
 
@@ -638,7 +637,7 @@ void ClientInfo::ContextOverride()
 {
 	ScopedImguiContext scopedSourceCtx(mpContext);
 
-	// Keep a copy of original settings of this context	
+	// Keep a copy of original settings of this context
 	mSavedContextValues.Save(mpContext);
 	mLastOutgoingDrawCheckTime = std::chrono::steady_clock::now();
 
@@ -650,7 +649,7 @@ void ClientInfo::ContextOverride()
 		newIO.BackendPlatformName	= "NetImgui";
 		newIO.BackendRendererName	= "DirectX11";
 #if NETIMGUI_HAS_VIEWPORT_DPI
-		newIO.ConfigDpiScaleFonts 	= false; // DPI adjustements handled by Server
+		newIO.ConfigDpiScaleFonts	= false; // DPI adjustements handled by Server
 #endif
 #if IMGUI_VERSION_NUM < 18700
 		for (uint32_t i(0); i < ImGuiKey_COUNT; ++i) {
@@ -662,13 +661,13 @@ void ClientInfo::ContextOverride()
 		newIO.SetClipboardTextFn				= SetClipboardTextFn_NetImguiImpl;
 		newIO.ClipboardUserData					= this;
 #else
-		ImGuiPlatformIO& platformIO 			= ImGui::GetPlatformIO();
+		ImGuiPlatformIO& platformIO				= ImGui::GetPlatformIO();
 		platformIO.Platform_GetClipboardTextFn	= GetClipboardTextFn_NetImguiImpl;
 		platformIO.Platform_SetClipboardTextFn	= SetClipboardTextFn_NetImguiImpl;
 		platformIO.Platform_ClipboardUserData	= this;
 #endif
 #if defined(IMGUI_HAS_VIEWPORT)
-		newIO.ConfigFlags &= ~(ImGuiConfigFlags_ViewportsEnable); // Viewport unsupported at the moment
+		newIO.ConfigFlags						&= ~(ImGuiConfigFlags_ViewportsEnable); // Viewport unsupported at the moment
 #endif
 
 		// Resend every tracked textures
@@ -679,11 +678,11 @@ void ClientInfo::ContextOverride()
 		}
 
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
-		mFontSavedScaling 				= ImGui::GetStyle().FontScaleDpi;
+		mFontSavedScaling				= ImGui::GetStyle().FontScaleDpi;
 		// Dear ImGui does not allow switching to managed textures after a legacy atlas build.
 		// NetImgui can still send the retained atlas pixels without changing the renderer flag.
 		const ImFontAtlas* pFontAtlas	= newIO.Fonts;
-		const bool bLegacyAtlasBuilt		= pFontAtlas && pFontAtlas->TexIsBuilt && !pFontAtlas->RendererHasTextures;
+		const bool bLegacyAtlasBuilt	= pFontAtlas && pFontAtlas->TexIsBuilt && !pFontAtlas->RendererHasTextures;
 		if( !bLegacyAtlasBuilt )
 		{
 			newIO.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
@@ -692,9 +691,9 @@ void ClientInfo::ContextOverride()
 #else
 		if( mOldFontCreationFunction != nullptr )
 		{
-			newIO.FontGlobalScale = 1;
-			mFontServerScale = -1.f;
-			mOldFontDPIScalingLastCheck = -1.f;
+			newIO.FontGlobalScale		= 1;
+			mFontServerScale			= -1.f;
+			mOldFontDPIScalingLastCheck	= -1.f;
 		}
 #endif
 	}
@@ -797,14 +796,14 @@ void ClientInfo::ManagedTextureUpdate(bool bResendAll)
 			mTexturesManagedList.clear();
 		}
 
-		//------------------------------------------------------------------------
+		//-----------------------------------------------------------------------------------------
 		// Find and send all Dear ImGui managed textures creation/update to
 		// remote NetImgui Server
-		//------------------------------------------------------------------------
+		//-----------------------------------------------------------------------------------------
 		for(auto TexData : Textures)
 		{
 			ClientTextureRef._TexData	= TexData;
-			ImTextureStatus TexStatus 	= TexData != nullptr ? TexData->Status : ImTextureStatus_OK;
+			ImTextureStatus TexStatus	= TexData != nullptr ? TexData->Status : ImTextureStatus_OK;
 			eTexFormat TexFormat		= NetImgui::Internal::ConvertTextureFormat(TexData->Format);
 			uint32_t dataSize			= 0;
 			uint16_t w					= static_cast<uint16_t>(TexData->Width);
@@ -813,16 +812,16 @@ void ClientInfo::ManagedTextureUpdate(bool bResendAll)
 			if( (TexStatus == ImTextureStatus_WantCreate) ||
 				(bResendAll && TexStatus != ImTextureStatus_Destroyed && TexStatus != ImTextureStatus_WantDestroy))
 			{
-				// @sammyfreg todo 	UserID and mClientTextureIDNext used for dear imgui managed's textures
+				// @sammyfreg todo	UserID and mClientTextureIDNext used for dear imgui managed's textures
 				//					could potentially collide when generating ClientTextureID. Needs something more robust.
-				TexData->UniqueID 			= (int)++mClientTextureIDNext;
-				ClientTextureID clientTexID = ConvertToClientTexID(ClientTextureRef);
-				CmdTexture* pCmdTexture	= TextureCmdAllocate(clientTexID, w, h, TexFormat, dataSize);
+				TexData->UniqueID			= (int)++mClientTextureIDNext;
+				ClientTextureID clientTexID	= ConvertToClientTexID(ClientTextureRef);
+				CmdTexture* pCmdTexture		= TextureCmdAllocate(clientTexID, w, h, TexFormat, dataSize);
 				if( pCmdTexture )
 				{
 					memcpy(pCmdTexture->mpTextureData.Get(), TexData->GetPixels(), dataSize);
-					pCmdTexture->mUpdatable 	= true;	// No good way of knowing this, so for now set all Dear ImGuiManaged texture as 'updatable'
-					pCmdTexture->mCanDeleteCmd 	= true;	// Let Dear ImGui keep track of these textures, no need to keep the cmd alive
+					pCmdTexture->mUpdatable		= true;	// No good way of knowing this, so for now set all Dear ImGuiManaged texture as 'updatable'
+					pCmdTexture->mCanDeleteCmd	= true;	// Let Dear ImGui keep track of these textures, no need to keep the cmd alive
 					TextureCmdAdd(*pCmdTexture);
 				}
 			}
@@ -833,32 +832,32 @@ void ClientInfo::ManagedTextureUpdate(bool bResendAll)
 				CmdTexture* pCmdTexture	= TextureCmdAllocate(ConvertToClientTexID(ClientTextureRef), dstW, dstH, TexFormat, dataSize);
 				if( pCmdTexture )
 				{
-					size_t SrcLineBytes 	= static_cast<size_t>(TexData->GetPitch());
-					size_t DstLineBytes 	= static_cast<size_t>(TexData->BytesPerPixel*TexData->UpdateRect.w);
+					size_t SrcLineBytes		= static_cast<size_t>(TexData->GetPitch());
+					size_t DstLineBytes		= static_cast<size_t>(TexData->BytesPerPixel*TexData->UpdateRect.w);
 					size_t OffsetBytes		= static_cast<size_t>(TexData->GetPitch()*TexData->UpdateRect.y + TexData->BytesPerPixel*TexData->UpdateRect.x);
 					const uint8_t* pDataSrc = reinterpret_cast<uint8_t*>(TexData->GetPixels());
-					uint8_t* pDataDst 		= pCmdTexture->mpTextureData.Get();
+					uint8_t* pDataDst		= pCmdTexture->mpTextureData.Get();
 					for(uint64_t y(0); y < TexData->UpdateRect.h; ++y)
 					{
-						memcpy(	&pDataDst[y*DstLineBytes], 
-							   &pDataSrc[OffsetBytes+(y*SrcLineBytes)],
-							   DstLineBytes);
+						memcpy(	&pDataDst[y*DstLineBytes],
+								&pDataSrc[OffsetBytes+(y*SrcLineBytes)],
+								DstLineBytes);
 					}
-					pCmdTexture->mStatus 		= CmdTexture::eType::Update;
+					pCmdTexture->mStatus		= CmdTexture::eType::Update;
 					pCmdTexture->mOffsetX		= TexData->UpdateRect.x;
 					pCmdTexture->mOffsetY		= TexData->UpdateRect.y;
 					pCmdTexture->mUpdatable		= true;
-					pCmdTexture->mCanDeleteCmd 	= true;
+					pCmdTexture->mCanDeleteCmd	= true;
 					TextureCmdAdd(*pCmdTexture);
 				}
 			}
 		}
-		
-		//------------------------------------------------------------------------
+
+		//-----------------------------------------------------------------------------------------
 		// Detects Textures removal that have not been tracked
 		// (caused by internal font atlas changes)
 		// Not ideal with large texture count but should be ok for most cases.
-		//------------------------------------------------------------------------
+		//-----------------------------------------------------------------------------------------
 		// First quick lookup detecting if something changed in texture list
 		bool bChanged = mTexturesManagedList.Size != Textures.Size;
 		for (int i(0); i < mTexturesManagedList.Size && !bChanged; ++i)
@@ -875,8 +874,8 @@ void ClientInfo::ManagedTextureUpdate(bool bResendAll)
 				bool bFound(false);
 				for(int j(0); !bFound && j<Textures.Size; ++j)
 				{
-					ClientTextureRef._TexData = Textures[j];
-					bFound = (mTexturesManagedList[i] == ConvertToClientTexID(ClientTextureRef));
+					ClientTextureRef._TexData	= Textures[j];
+					bFound						= (mTexturesManagedList[i] == ConvertToClientTexID(ClientTextureRef));
 				}
 
 				// Remove textures no longuer in Dear ImGui managed textures
@@ -896,8 +895,8 @@ void ClientInfo::ManagedTextureUpdate(bool bResendAll)
 	}
 #endif
 
-	//-------------------------------------------------------------------------
-	// As soon as we detect a command to be un-needed, release it 
+	//---------------------------------------------------------------------------------------------
+	// As soon as we detect a command to be un-needed, release it
 	// Note:User created TextureCommand are kept alive since they are not
 	//		tracked by Dear ImGui and could be needed for resend later
 	if( mbTextureCmdUpdated )
@@ -1013,14 +1012,14 @@ void ClientInfo::TextureCmdServerAdd(CmdTexture& cmdTexture)
 
 		// Add as last element and ready to be sent
 		cmdTexture.mSent	= false;
-		cmdTexture.mpNext 	= nullptr;
+		cmdTexture.mpNext	= nullptr;
 		*ppTexNextPtr		= &cmdTexture;
 		mTextureServerPending = pPendingHead; // Publish the updated list head
 	}
 }
 
 //=================================================================================================
-// Create a new Draw Command from Dear Imgui draw data. 
+// Create a new Draw Command from Dear Imgui draw data.
 // 1. New ImGui frame has been completed, create a new draw command from draw data (Main Thread)
 // 2. We see a pending Draw Command, take ownership of it and send it to Server (Com thread)
 //=================================================================================================
@@ -1044,14 +1043,14 @@ bool ClientInfo::OldFontIsChanged() const
 	const ImFontAtlas* pFonts = ImGui::GetIO().Fonts;
 	if( pFonts )
 	{
-		bChanged 		= (mOldFontSizes.Size != pFonts->Fonts.Size) || 
-						  (mOldFontGlyphCount.Size != pFonts->Fonts.Size) ||
-						  (mOldFontTextureID != ConvertToClientTexID(pFonts->TexID));
+		bChanged		= (mOldFontSizes.Size != pFonts->Fonts.Size) ||
+					(mOldFontGlyphCount.Size != pFonts->Fonts.Size) ||
+					(mOldFontTextureID != ConvertToClientTexID(pFonts->TexID));
 
 		for(int i(0); i<mOldFontSizes.Size && !bChanged; ++i)
 		{
-			bChanged |= mOldFontSizes[i] 		!= pFonts->Fonts[i]->FontSize;
-			bChanged |= mOldFontGlyphCount[i] 	!= pFonts->Fonts[i]->Glyphs.Size;
+			bChanged |= mOldFontSizes[i]		!= pFonts->Fonts[i]->FontSize;
+			bChanged |= mOldFontGlyphCount[i]	!= pFonts->Fonts[i]->Glyphs.Size;
 		}
 	}
 	return bChanged;
@@ -1066,13 +1065,13 @@ void ClientInfo::OldFontUpdate()
 	if( pFonts )
 	{
 		mbOldFontUploaded	= true;
-		mOldFontTextureID 	= ConvertToClientTexID(pFonts->TexID);
+		mOldFontTextureID	= ConvertToClientTexID(pFonts->TexID);
 		mOldFontSizes.resize(pFonts->Fonts.Size, 0.f);
 		mOldFontGlyphCount.resize(pFonts->Fonts.Size, 0);
 		for(int i(0); i<mOldFontSizes.Size; ++i)
 		{
-			mOldFontSizes[i] 		= pFonts->Fonts[i]->FontSize;
-			mOldFontGlyphCount[i] 	= pFonts->Fonts[i]->Glyphs.Size;
+			mOldFontSizes[i]		= pFonts->Fonts[i]->FontSize;
+			mOldFontGlyphCount[i]	= pFonts->Fonts[i]->Glyphs.Size;
 		}
 	}
 }
@@ -1082,4 +1081,3 @@ void ClientInfo::OldFontUpdate()
 
 #include "NetImgui_WarningReenable.h"
 #endif //#if NETIMGUI_ENABLED
-

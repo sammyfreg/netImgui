@@ -19,8 +19,8 @@ namespace NetImguiServer { namespace UI
 constexpr uint32_t			kClientRemoteInvalid				= 0xFFFFFFFF;
 constexpr char				kNetImguiURL[]						= "https://github.com/sammyfreg/netImgui";
 const char*					kDataSizeUnits[]					= {"B", "KB", "MB", "GB"};
-static const  ImVec4		kColorBGClear						= ImVec4(0.8f,0.8f,0.8f, 1.f);	// Background color of the main Server window
-static const  ImVec4		kColorBGTint						= ImVec4(1.f, 1.f, 1.f, 1.f);	// Tint applied to the main server window bg logo
+static const ImVec4		kColorBGClear							= ImVec4(0.8f,0.8f,0.8f, 1.f);	// Background color of the main Server window
+static const ImVec4		kColorBGTint							= ImVec4(1.f, 1.f, 1.f, 1.f);	// Tint applied to the main server window bg logo
 static const ImVec4			kColorTitle							= ImVec4(0.3f,1.0f,0.3f,1.f);	// Various Server title content color
 static const ImVec4			kColorContent						= ImVec4(0.7f,0.75f,0.7f,1.f);	// Various Server text content color
 static ImGuiID				gMainDockID							= 0;
@@ -49,6 +49,9 @@ uint8_t ConvertDataAmount(uint64_t& dataSize)
 	return outUnitIdx;
 }
 
+//=================================================================================================
+// Texture displayed in the background of the main window
+//=================================================================================================
 const App::ServerTexture* GetBackgroundTexture()
 {
 	return gpBackgroundTexture;
@@ -69,7 +72,7 @@ void DrawCenteredBackground(const App::ServerTexture* Texture, const ImVec4& Tin
 		float bgSizeY			= ratioH < ratioV ? areaSize.y : areaSize.x * static_cast<float>(Texture->mTexData.Height) / static_cast<float>(Texture->mTexData.Width);
 		float uvOffsetX			= (areaSize.x - bgSizeX) / 2.f;
 		float uvOffsetY			= (areaSize.y - bgSizeY) / 2.f;
-		ImTextureRef texRef 	= const_cast<ImTextureData&>(Texture->mTexData).GetTexRef(); //Note: method does not modify object, but wasn't marked 'const'
+		ImTextureRef texRef		= const_cast<ImTextureData&>(Texture->mTexData).GetTexRef(); //Note: method does not modify object, but wasn't marked 'const'
 		ImGui::SetCursorPos(ImVec2(savedPos.x+uvOffsetX, savedPos.y+uvOffsetY));
 		ImGui::ImageWithBg(texRef, ImVec2(bgSizeX, bgSizeY), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0,0,0,0), Tint);
 		ImGui::SetCursorPos(savedPos);
@@ -82,7 +85,7 @@ void DrawCenteredBackground(const App::ServerTexture* Texture, const ImVec4& Tin
 void ClientInfoTooltip(const RemoteClient::Client& Client)
 {
 	if (ImGui::IsItemHovered())
-	{		
+	{
 		NetImguiServer::Config::Client config;
 		float width			= ImGui::CalcTextSize("Config  ").x;
 		auto elapsedTime	= std::chrono::steady_clock::now() - Client.mConnectedTime;
@@ -90,7 +93,7 @@ void ClientInfoTooltip(const RemoteClient::Client& Client)
 		int tmMin			= static_cast<int>(std::chrono::duration_cast<std::chrono::minutes>(elapsedTime).count() % 60);
 		int tmHour			= static_cast<int>(std::chrono::duration_cast<std::chrono::hours>(elapsedTime).count());
 		bool validConfig	= NetImguiServer::Config::Client::GetConfigByID(Client.mClientConfigID, config);
-		
+
 		uint64_t rxData(Client.mStatsDataRcvdPrev);
 		uint64_t txData(Client.mStatsDataSentPrev);
 		uint8_t txUnitIdx = ConvertDataAmount(txData);
@@ -117,11 +120,11 @@ void Popup_ConfirmDisconnect()
 {
 	bool pendingDisconnectOpen(gPopup_ConfirmDisconnect_ClientIdx != kClientRemoteInvalid);
 	if (pendingDisconnectOpen)
-	{		
+	{
 		RemoteClient::Client& client			= RemoteClient::Client::Get(gPopup_ConfirmDisconnect_ClientIdx);
 		bool wantExit							= ImGui::IsKeyPressed(ImGuiKey_Escape);
 		static ImVec2 sPopupSize				= ImVec2(250.f,200.f);
-	
+
 		ImGuiWindowClass windowClass;
 		windowClass.ViewportFlagsOverrideSet	= ImGuiViewportFlags_TopMost;
 		ImGui::SetNextWindowClass(&windowClass);
@@ -131,7 +134,7 @@ void Popup_ConfirmDisconnect()
 		popupPos.x								+= pViewport->Size.x/2.f - sPopupSize.x/2.f;
 		popupPos.y								+= pViewport->Size.y/2.f - sPopupSize.y/2.f;
 		ImGui::SetNextWindowPos(popupPos, ImGuiCond_Appearing);
-	
+
 		ImGui::OpenPopup("Confirmation##DEL");
 		if (ImGui::BeginPopupModal("Confirmation##DEL", &pendingDisconnectOpen, ImGuiWindowFlags_AlwaysAutoResize))
 		{
@@ -147,7 +150,7 @@ void Popup_ConfirmDisconnect()
 
 			ImGui::NewLine();
 			ImGui::Separator();
-			if (ImGui::Button("Cancel", ImVec2(ImGui::GetContentRegionAvail().x / 2.f, 0)) || wantExit ) 
+			if (ImGui::Button("Cancel", ImVec2(ImGui::GetContentRegionAvail().x / 2.f, 0)) || wantExit )
 			{
 				pendingDisconnectOpen		= false;
 			}
@@ -159,11 +162,10 @@ void Popup_ConfirmDisconnect()
 				client.mbDisconnectPending	= true;
 				pendingDisconnectOpen		= false;
 				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(client.mClientConfigID, true);
-							
 			}
 			sPopupSize = ImGui::GetWindowSize();
 			ImGui::EndPopup();
-		}		
+		}
 	}
 
 	if( !pendingDisconnectOpen ){
@@ -190,24 +192,24 @@ void Popup_AboutNetImgui()
 		ImGui::SetNextWindowPos(popupPos, ImGuiCond_Appearing);
 		ImGui::OpenPopup("About NetImgui...");
 		if (ImGui::BeginPopupModal("About NetImgui...", &gPopup_AboutNetImgui_Show, ImGuiWindowFlags_AlwaysAutoResize))
-		{			
+		{
 			ImGui::NewLine();
 			ImGui::Text("Version : %s", NETIMGUI_VERSION);
 			ImGui::NewLine();
 			ImGui::Text("For more informations : ");
-			
+
 			ImGui::TextColored(ImColor(0.5f, 0.5f, 1.f,1.f), kNetImguiURL);
 
 			ImGui::NewLine();
-			ImGui::TextUnformatted("Note: Commandline can be used to connect to a Client."); 
-			ImGui::TextColored(kColorContent, "Syntax : (HostName);(HostPort)");	
+			ImGui::TextUnformatted("Note: Commandline can be used to connect to a Client.");
+			ImGui::TextColored(kColorContent, "Syntax : (HostName);(HostPort)");
 			ImGui::TextColored(kColorContent, "Example: netImgui_Server.exe 127.0.0.1;8889");
 			ImGui::NewLine();
 			ImGui::Separator();
 
-			bool wantExit	 = ImGui::IsKeyPressed(ImGuiKey_Escape);
+			bool wantExit	= ImGui::IsKeyPressed(ImGuiKey_Escape);
 			wantExit		|= ImGui::IsKeyPressed(ImGuiKey_Enter);
-			if( ImGui::Button("Close", ImVec2(ImGui::GetContentRegionAvail().x, 0)) || wantExit) 
+			if( ImGui::Button("Close", ImVec2(ImGui::GetContentRegionAvail().x, 0)) || wantExit)
 				gPopup_AboutNetImgui_Show = false;
 			sPopupSize = ImGui::GetWindowSize();
 			ImGui::EndPopup();
@@ -227,7 +229,7 @@ void Popup_ServerConfig()
 	static int sEditServerFontSize			= 0;
 	static float sSavedDPIScalePourcentage	= 0.f;
 	if( gPopup_ServerConfig_Show )
-	{		
+	{
 		if( sEditPort == -1 ){
 			sEditPort					= static_cast<int>(NetImguiServer::Config::Server::sPort);
 			sEditRefreshFPSActive		= NetImguiServer::Config::Server::sRefreshFPSActive;
@@ -272,7 +274,7 @@ void Popup_ServerConfig()
 			if( ImGui::IsItemHovered() ){
 				ImGui::SetTooltip("How often we refresh content of *visible* and *unfocused* clients.\nNote: Lowering this will reduce network traffic.");
 			}
-			
+
 			// --- Font Size ---
 			ImGui::SliderInt("Server UI Font size", &sEditServerFontSize, 8, 32, "%2i pts" );
 			if( ImGui::IsItemHovered() ){
@@ -280,11 +282,11 @@ void Popup_ServerConfig()
 			}
 
 			// --- DPI Scale ---
-			constexpr float kStepSize = 5.f;
-			float scalePourcentage = NetImguiServer::Config::Server::sDPIScaleRatio * 100.f;
-			ImGui::SliderFloat("DPI Scale Factor", &scalePourcentage, 0.f, 200.f, "%4.f %%");			
-			scalePourcentage = round(scalePourcentage  / kStepSize) * kStepSize;
-			NetImguiServer::Config::Server::sDPIScaleRatio = scalePourcentage / 100.f;
+			constexpr float kStepSize	= 5.f;
+			float scalePourcentage		= NetImguiServer::Config::Server::sDPIScaleRatio * 100.f;
+			ImGui::SliderFloat("DPI Scale Factor", &scalePourcentage, 0.f, 200.f, "%4.f %%");
+			scalePourcentage								= round(scalePourcentage / kStepSize) * kStepSize;
+			NetImguiServer::Config::Server::sDPIScaleRatio	= scalePourcentage / 100.f;
 			if (ImGui::IsItemHovered()) {
 				ImGui::SetTooltip("Amount of Font scaling applied on high resolution monitors.\n(Helps with tiny text)");
 			}
@@ -352,7 +354,7 @@ void Popup_ClientConfigEdit()
 		ImGui::OpenPopup("Edit Client Info");
 		if (ImGui::BeginPopupModal("Edit Client Info", &bOpenEdit, ImGuiWindowFlags_AlwaysAutoResize))
 		{
-			
+
 			ImGui::NewLine();
 			// --- Name ---
 			ImGui::InputText("Display Name", gPopup_ClientConfig_pConfig->mClientName, sizeof(gPopup_ClientConfig_pConfig->mClientName));
@@ -420,15 +422,14 @@ void Popup_ClientConfigEdit()
 			ImGui::EndPopup();
 		}
 
-		bool wantExit	 = !bSkipEscapeKey && ImGui::IsKeyPressed(ImGuiKey_Escape);
+		bool wantExit	= !bSkipEscapeKey && ImGui::IsKeyPressed(ImGuiKey_Escape);
 		bOpenEdit		&= !wantExit;
-	}	
+	}
 
 	if( !bOpenEdit ){
 		NetImgui::Internal::netImguiDeleteSafe(gPopup_ClientConfig_pConfig);
 	}
 }
-
 
 //=================================================================================================
 // Client Config Delete Confirmation
@@ -456,7 +457,7 @@ void Popup_ClientConfigDelete()
 			ImGui::TextUnformatted("Are you certain you want to remove\nthis client configuration ?");
 			ImGui::SetNextItemWidth(-1.0f);
 			if (ImGui::BeginListBox("##", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 2.f)))
-			{				
+			{
 				ImGui::TextUnformatted(config.mClientName);
 				ImGui::EndListBox();
 			}
@@ -495,22 +496,22 @@ void DrawImguiContent_SetupDocking()
 	}
 
 	// We are using the ImGuiWindowFlags_NoDocking flag to make the parent window not dockable into,
-    // because it would be confusing to have two docking targets within each others.
-    ImGuiViewport* viewport         = ImGui::GetMainViewport();	
-    ImGuiWindowFlags window_flags   = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBackground;
-    window_flags                    |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove;
-    window_flags                    |= ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
-    ImGui::SetNextWindowPos(viewport->WorkPos);
-    ImGui::SetNextWindowSize(viewport->WorkSize);
-    ImGui::SetNextWindowViewport(viewport->ID);
-	
+	// because it would be confusing to have two docking targets within each others.
+	ImGuiViewport* viewport			= ImGui::GetMainViewport();
+	ImGuiWindowFlags window_flags	= ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBackground;
+	window_flags					|= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove;
+	window_flags					|= ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
+	ImGui::SetNextWindowPos(viewport->WorkPos);
+	ImGui::SetNextWindowSize(viewport->WorkSize);
+	ImGui::SetNextWindowViewport(viewport->ID);
+
 	// Important: note that we proceed even if Begin() returns false (aka window is collapsed).
-    // This is because we want to keep our DockSpace() active. If a DockSpace() is inactive,
-    // all active windows docked into it will lose their parent and become undocked.
-    // We cannot preserve the docking relationship between an active window and an inactive docking, otherwise
-    // any change of dockspace/settings would lead to windows being stuck in limbo and never being visible.
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+	// This is because we want to keep our DockSpace() active. If a DockSpace() is inactive,
+	// all active windows docked into it will lose their parent and become undocked.
+	// We cannot preserve the docking relationship between an active window and an inactive docking, otherwise
+	// any change of dockspace/settings would lead to windows being stuck in limbo and never being visible.
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 4.f));
 	ImGui::Begin("DockSpace", nullptr, window_flags);
 	ImGui::PopStyleVar(3);
@@ -519,8 +520,8 @@ void DrawImguiContent_SetupDocking()
 	{
 		ImGui::DockSpace(gMainDockID, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_PassthruCentralNode);
 	}
-	
-    ImGui::End();
+
+	ImGui::End();
 }
 
 //=================================================================================================
@@ -529,27 +530,27 @@ void DrawImguiContent_SetupDocking()
 void DrawImguiContent_Clients()
 {
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 4.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);	
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
-	
-	//---------------------------------------------------------------------------------------------	
+
+	//---------------------------------------------------------------------------------------------
 	// Display each connected client window
 	//---------------------------------------------------------------------------------------------
 	bool hasConnection(false), hasClipboardSet(false);
 	bool hasNewWindow(false), hasFocusRequest(false);
 	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
 	{
-		RemoteClient::Client& client = RemoteClient::Client::Get(i);
-		hasNewWindow	|= client.mbIsConnected && !client.mbWindowShown;
-		hasFocusRequest	|= client.mbIsConnected && !client.mbWindowShown && client.mbFocusOnConnect;
+		RemoteClient::Client& client	= RemoteClient::Client::Get(i);
+		hasNewWindow					|= client.mbIsConnected && !client.mbWindowShown;
+		hasFocusRequest					|= client.mbIsConnected && !client.mbWindowShown && client.mbFocusOnConnect;
 	}
 	if( hasNewWindow )
 	{
 		// Dear ImGui selects a newly docked window a frame after it appears, the wanted selection is restored after that
 		for(uint32_t i(0); (hasFocusRequest || gTabSelect_FrameCount == 0) && i<RemoteClient::Client::GetCountMax(); ++i)
 		{
-			RemoteClient::Client& client = RemoteClient::Client::Get(i);
-			client.mbTabRestore = client.mbIsConnected && (hasFocusRequest ? !client.mbWindowShown && client.mbFocusOnConnect : client.mbWindowShown && client.mbIsVisible);
+			RemoteClient::Client& client	= RemoteClient::Client::Get(i);
+			client.mbTabRestore				= client.mbIsConnected && (hasFocusRequest ? !client.mbWindowShown && client.mbFocusOnConnect : client.mbWindowShown && client.mbIsVisible);
 		}
 		gTabSelect_FrameCount = 4;
 	}
@@ -585,8 +586,8 @@ void DrawImguiContent_Clients()
 			if( client.mbIsVisible )
 			{
 				// Display remote client drawing results
-				if (client.mHAL_AreaTexture.Status == ImTextureStatus::ImTextureStatus_OK && areaSize.x > 0 && areaSize.y > 0) 
-				{					
+				if (client.mHAL_AreaTexture.Status == ImTextureStatus::ImTextureStatus_OK && areaSize.x > 0 && areaSize.y > 0)
+				{
 					// Add fake button to discard mouse input (prevent window moving when draging inside client area)
 					ImVec2 savedPos			= ImGui::GetCursorPos();
 					ImGui::InvisibleButton("canvas", areaSize, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
@@ -618,7 +619,7 @@ void DrawImguiContent_Clients()
 			}
 		}
 	}
-	
+
 	if( gTabSelect_FrameCount > 0 )
 	{
 		--gTabSelect_FrameCount;
@@ -631,9 +632,9 @@ void DrawImguiContent_Clients()
 		}
 	}
 
-	//---------------------------------------------------------------------------------------------	
+	//---------------------------------------------------------------------------------------------
 	// Retrieve Server Clipboard content and Update Clients Clipboard
-	//---------------------------------------------------------------------------------------------	
+	//---------------------------------------------------------------------------------------------
 	if( hasConnection )
 	{
 		// Fetch OS clipboard (when supported by Dear ImGui backend)
@@ -661,7 +662,7 @@ void DrawImguiContent_Clients()
 		{
 			RemoteClient::Client& client = RemoteClient::Client::Get(i);
 			const bool bFirstTimeDisplay = client.mpHAL_AreaRT == nullptr;
-			if( client.mbIsConnected  && (clipboardContentUpdated  || bFirstTimeDisplay) ){
+			if( client.mbIsConnected && (clipboardContentUpdated || bFirstTimeDisplay) ){
 				NetImgui::Internal::CmdClipboard* pClipboard = NetImgui::Internal::CmdClipboard::Create(&sSavedServerClipboard[0]);
 				client.mPendingClipboardOut.Assign(pClipboard);
 			}
@@ -713,10 +714,10 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 {
 	ImGui::TableNextRow();
 	ImGui::TableSetColumnIndex(0);
-		
+
 	// Name / Status
-	auto ConfigStatus 	= pClientConfig ? pClientConfig->mConnectStatus : NetImguiServer::Config::Client::eStatus::Disconnected;
-	ImVec4 StatusColor 	= pClient && pClient->mbIsConnected ? ImVec4(0.7f, 1.f, 0.25f, 1.f)
+	auto ConfigStatus	= pClientConfig ? pClientConfig->mConnectStatus : NetImguiServer::Config::Client::eStatus::Disconnected;
+	ImVec4 StatusColor	= pClient && pClient->mbIsConnected ? ImVec4(0.7f, 1.f, 0.25f, 1.f)
 						: ConfigStatus == NetImguiServer::Config::Client::eStatus::ErrorVer ? ImVec4(1.f, 0.7f, 0.25f, 1.f)
 						: ConfigStatus == NetImguiServer::Config::Client::eStatus::ErrorBusy ? ImVec4(1.f, 0.7f, 0.25f, 1.f)
 						: ConfigStatus == NetImguiServer::Config::Client::eStatus::Available ? ImVec4(1.f, 0.9f, 0.1f, 1.f)
@@ -724,7 +725,7 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 	ImGui::PushStyleColor(ImGuiCol_CheckMark, StatusColor);
 	ImGui::BeginDisabled(pClientConfig && pClientConfig->IsReadOnly());
 	ImGui::RadioButton("##Connected", true);
-	ImGui::PopStyleColor();	
+	ImGui::PopStyleColor();
 	if( pClient && pClient->mbIsConnected ){
 		bool selected(false);
 		ImGui::SameLine();
@@ -734,7 +735,7 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 		}
 		ClientInfoTooltip(*pClient);
 	}
-	
+
 	ImGui::SameLine(); ImGui::Text("(%s)", pClientConfig ? pClientConfig->mClientName : "No Config");
 	ImGui::TableNextColumn();
 
@@ -744,7 +745,7 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 		ImGui::SetTooltip("Communications assigned port: %i", pClient->mConnectPort );
 	}
 	ImGui::TableNextColumn();
-	
+
 	// Config: AutoConnect
 	if( pClientConfig )
 	{
@@ -755,14 +756,14 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 		if( ImGui::IsItemHovered() ){
 			ImGui::SetTooltip("Toggle auto connection attempt on this client");
 		}
-	
+
 		ImGui::TableNextColumn();
 
 		if (ImGui::Button(" - ") )
-		{		
+		{
 			gPopup_ConfirmDelete_ConfigIdx = pClientConfig->mRuntimeID;
 		}
-		ImGui::SameLine(); 
+		ImGui::SameLine();
 		if ( ImGui::Button(" ... ") && !gPopup_ClientConfig_pConfig ) // Only 1 config edit at a time, otherwise need to handle properly to avoid mem leak
 		{
 			gPopup_ClientConfig_pConfig	= NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>(*pClientConfig);
@@ -774,7 +775,7 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 		ImGui::TableNextColumn();
 		ImGui::TableNextColumn();
 	}
-	ImGui::EndDisabled();	
+	ImGui::EndDisabled();
 
 	// Config: Connection
 	float kButtonWidth = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), 500.f, 0.f, " Disconnect ").x;
@@ -825,7 +826,7 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 }
 
 //=================================================================================================
-// MainMenu Entry : Client 
+// MainMenu Entry : Client
 // Display the list of connected and unconnected clients
 //=================================================================================================
 void DrawImguiContent_MainMenu_Clients()
@@ -890,7 +891,7 @@ void DrawImguiContent_MainMenu_Clients()
 			ImGui::TableSetColumnIndex(0);
 			ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(1.f, 0.35f, 0.35f, 1.f));
 			ImGui::RadioButton("##ServerPortStatus", !NetImguiServer::Network::IsWaitingForConnection());
-			ImGui::PopStyleColor();	
+			ImGui::PopStyleColor();
 			ImGui::SameLine();
 			if( NetImguiServer::Network::IsWaitingForConnection() ){
 				ImGui::Text("Waiting for clients on port: %i", static_cast<int>(NetImguiServer::Config::Server::sPort));
@@ -906,16 +907,15 @@ void DrawImguiContent_MainMenu_Clients()
 	// Button to create new client configs
 	{
 		ImGui::NewLine();
-		if( ImGui::Button("Add Client Config") && !gPopup_ClientConfig_pConfig ) 
-		{ 
-			gPopup_ClientConfig_pConfig = NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>(); 
+		if( ImGui::Button("Add Client Config") && !gPopup_ClientConfig_pConfig )
+		{
+			gPopup_ClientConfig_pConfig = NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>();
 		}
 		if( ImGui::IsItemHovered() ){
 			ImGui::SetTooltip(	"Clients configurations let this 'NetImgui Server' attempt connection to waiting clients (Server -> Client).\n"\
 								"Clients without configuration can also connect directly to this server on port : %i (Server <- Client).", static_cast<int>(NetImguiServer::Config::Server::sPort));
 		}
 
-				
 		ImGui::SameLine(0.f, 16.f); ImGui::TextUnformatted("Note:");
 		ImGui::SameLine(); ImGui::TextColored(ImVec4(0.75f,0.75f,0.75f,1.f), "%i connected client(s)", connectedClient);
 		if( connectedClient == 0 && ImGui::IsItemHovered() )
@@ -923,7 +923,7 @@ void DrawImguiContent_MainMenu_Clients()
 			ImGui::SetTooltip(	"Make sure your remote client either:"\
 								"\n -Attempts connection to this server on port (%i)"\
 								"\n -Waits connection from the server (after being added to client configs list)", NetImguiServer::Config::Server::sPort);
-		}		
+		}
 	}
 }
 
@@ -932,13 +932,13 @@ void DrawImguiContent_MainMenu_Clients()
 //=================================================================================================
 void DrawImguiContent_MainMenu_Stats()
 {
-	uint32_t txKBs(0), rxKBs(0), connected(0);	
+	uint32_t txKBs(0), rxKBs(0), connected(0);
 	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
 	{
-		RemoteClient::Client& client = RemoteClient::Client::Get(i);
-		txKBs		+= client.mbIsConnected ? client.mStatsSentBps/1024 : 0;
-		rxKBs		+= client.mbIsConnected ? client.mStatsRcvdBps/1024 : 0;
-		connected	+= client.mbIsConnected ? 1 : 0;
+		RemoteClient::Client& client	= RemoteClient::Client::Get(i);
+		txKBs							+= client.mbIsConnected ? client.mStatsSentBps/1024 : 0;
+		rxKBs							+= client.mbIsConnected ? client.mStatsRcvdBps/1024 : 0;
+		connected						+= client.mbIsConnected ? 1 : 0;
 	}
 
 	float textWidth = ImGui::CalcTextSize("(Rx)0000KB/s  (Tx) 0000KB/s").x;
@@ -967,14 +967,14 @@ void DrawImguiContent_MainMenu_Stats()
 void DrawImguiContent_MainMenu()
 {
 	if( ImGui::BeginMainMenuBar() )
-	{		
+	{
 		ImGui::SetNextWindowSize(ImVec2(ImGui::GetContentRegionAvail().x,0)); // Will let Menu popup content fill the screen width
 		if (ImGui::BeginMenu("Clients"))
 		{
 			DrawImguiContent_MainMenu_Clients();
 			ImGui::EndMenu();
 		}
-		
+
 		gPopup_ServerConfig_Show	^= ImGui::MenuItem("Settings");
 		gPopup_AboutNetImgui_Show	^= ImGui::MenuItem("About");
 		DrawImguiContent_MainMenu_Stats();
@@ -1008,7 +1008,6 @@ ImVec4 DrawImguiContent()
 	return kColorBGClear;
 }
 
-
 //=================================================================================================
 // Startup : Initialize resources used by out server UI
 //=================================================================================================
@@ -1017,22 +1016,22 @@ bool Startup()
 	int Width(0), Height(0), Channel(0);
 	stbi_uc* pBGPixels = stbi_load("Background.png", &Width, &Height, &Channel, 0);
 	if( pBGPixels )
-	{		
+	{
 		// @Sammyfreg TODO : Support multiple format for Background
 		NetImgui::Internal::CmdTexture cmdTexture;
-		constexpr NetImgui::eTexFormat format 	= NetImgui::eTexFormat::kTexFmtRGBA8;
+		constexpr NetImgui::eTexFormat format	= NetImgui::eTexFormat::kTexFmtRGBA8;
 		const uint32_t textureBytes				= NetImgui::GetTexture_BytePerImage(format, Width, Height);
 		cmdTexture.mTextureClientID				= 0;
 		cmdTexture.mFormat						= format;
-		cmdTexture.mWidth 						= static_cast<uint16_t>(Width);
+		cmdTexture.mWidth						= static_cast<uint16_t>(Width);
 		cmdTexture.mHeight						= static_cast<uint16_t>(Height);
 		cmdTexture.mpTextureData.SetPtr((uint8_t*)pBGPixels);
-		gpBackgroundTexture 					= App::CreateTexture(cmdTexture, textureBytes);
+		gpBackgroundTexture						= App::CreateTexture(cmdTexture, textureBytes);
 		stbi_image_free(pBGPixels);
 	}
 
-	ImGui::GetStyle().WindowMenuButtonPosition = ImGuiDir_Right;
-	ImGui::GetStyle().TabBorderSize = 1.f;
+	ImGui::GetStyle().WindowMenuButtonPosition						= ImGuiDir_Right;
+	ImGui::GetStyle().TabBorderSize									= 1.f;
 	ImGui::GetStyle().Colors[ImGuiCol_TabSelected]					= ImVec4(0.26f, 0.59f, 0.98f, 1.f);
 	ImGui::GetStyle().Colors[ImGuiCol_TabSelectedOverline]			= ImVec4(1.f, 1.f, 1.f, 1.f);
 	ImGui::GetStyle().Colors[ImGuiCol_TabDimmedSelected]			= ImGui::GetStyle().Colors[ImGuiCol_TabSelected];

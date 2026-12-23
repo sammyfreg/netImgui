@@ -10,7 +10,7 @@
 
 #include <windows.h>
 #include <tchar.h>
-#include <shlobj_core.h> 
+#include <shlobj_core.h>
 #include <WinSock2.h>
 #include <WS2tcpip.h>
 #include "../resource.h"
@@ -26,12 +26,12 @@ HINSTANCE ghInstance;
 // already running and forwarding any commandline option to it.
 //
 // return true if there's already an instance running
-//------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
 //
 // Note 1:
 //	This is unrelated to communications with NetImgui Clients for Imgui Content. This allows
 //	other Windows tools to request a connection between this netImgui server and a netImgui client
-//------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
 //
 // Note 2:
 //	This is a good example on how to add code in your own Windows tool, for a establishing a
@@ -57,14 +57,14 @@ bool NetImguiNamedPipeMsgSend( const char* cmdline )
 
 //=================================================================================================
 // NETIMGUI NAMEDPIPE RECEIVE MESSAGE
-// Receive Client connection information from another running application and 
+// Receive Client connection information from another running application and
 // keep the config to attempt connexion to it later
 //=================================================================================================
 void NetImguiNamedPipeMsgReceive( HANDLE& hNamedPipe )
 {
 	char ComPipeBuffer[256];
 	DWORD cbBytesRead(0);
-	
+
 	// Interprocess NamedPipe not opened for communications yet, create it
 	if (hNamedPipe == INVALID_HANDLE_VALUE)
 	{
@@ -79,12 +79,12 @@ void NetImguiNamedPipeMsgReceive( HANDLE& hNamedPipe )
 	{
 		DWORD cbBytesReadTotal(cbBytesRead);
 		// Someone sent something, read entire data stream
-		while(	cbBytesReadTotal < sizeof(ComPipeBuffer)-1 && 
+		while(	cbBytesReadTotal < sizeof(ComPipeBuffer)-1 &&
 				ReadFile(hNamedPipe, &ComPipeBuffer[cbBytesReadTotal], sizeof(ComPipeBuffer) - cbBytesReadTotal - 1, &cbBytesRead, nullptr) )
 			cbBytesReadTotal += cbBytesRead;
-		
+
 		ComPipeBuffer[cbBytesReadTotal] = 0;
-        NetImguiServer::App::AddTransientClientConfigFromString(ComPipeBuffer);
+		NetImguiServer::App::AddTransientClientConfigFromString(ComPipeBuffer);
 		CloseHandle(hNamedPipe); // Will recreate the pipe, since it seems only 1 per remote application can exist
 		hNamedPipe = INVALID_HANDLE_VALUE;
 	}
@@ -92,8 +92,8 @@ void NetImguiNamedPipeMsgReceive( HANDLE& hNamedPipe )
 
 //=================================================================================================
 // WIN MAIN
-// Main window method expected as as Win32 Application. 
-// Original 'main' method used by Dear ImGui sample is intended for a console Application, so we 
+// Main window method expected as as Win32 Application.
+// Original 'main' method used by Dear ImGui sample is intended for a console Application, so we
 // need to provided expected entry point and manually call main.
 //=================================================================================================
 extern int main(int, char**);
@@ -104,22 +104,22 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 	UNREFERENCED_PARAMETER(lpCmdLine);
 	UNREFERENCED_PARAMETER(nCmdShow);
 
-    //------------------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	// Detect if there's another instance of the netImgui application running
 	// (We only want 1 running instance, thus we forward the commandline options and close this one)
-	//------------------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
 	char commandline[256];
 	HANDLE hInterProcessPipe(INVALID_HANDLE_VALUE);
 	wcstombs_s(nullptr, commandline, sizeof(commandline), lpCmdLine, sizeof(commandline));
 	if( NetImguiNamedPipeMsgSend(commandline) )
 		return false;
 
-    // Call original 'main' method
+	// Call original 'main' method
 	int returnVal = main(0, nullptr);
-    
+
 	CloseHandle(hInterProcessPipe);
 
-    return returnVal;
+	return returnVal;
 }
 
 namespace NetImguiServer { namespace App
@@ -133,11 +133,11 @@ bool HAL_Startup(const char* CmdLine)
 {
 	UNREFERENCED_PARAMETER(CmdLine);
 
-	// Change the icon for hwnd's window class. 
+	// Change the icon for hwnd's window class.
 	HICON appIconBig				= LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_NETIMGUIAPP));
 	HICON appIconSmall				= LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_SMALL));
 	ImGuiViewport* main_viewport	= ImGui::GetMainViewport();
-    HWND hwnd						= reinterpret_cast<HWND>(main_viewport->PlatformHandleRaw);
+	HWND hwnd						= reinterpret_cast<HWND>(main_viewport->PlatformHandleRaw);
 	SendMessage(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(appIconBig));
 	SendMessage(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(appIconSmall));
 	return true;
@@ -149,7 +149,6 @@ bool HAL_Startup(const char* CmdLine)
 //=================================================================================================
 void HAL_Shutdown()
 {
-
 }
 
 //=================================================================================================
@@ -225,9 +224,9 @@ const char* HAL_GetServerName()
 // HAL GET CLIPBOARD UPDATED
 // Detect when clipboard had a content change and we should refetch it on the Server and
 // forward it to the Clients
-// 
+//
 // Note: We rely on Dear ImGui for Clipboard Get/Set but want to avoid constantly reading then
-// converting it to a UTF8 text. If the Server platform doesn't support tracking change, 
+// converting it to a UTF8 text. If the Server platform doesn't support tracking change,
 // return true. If the Server platform doesn't support any clipboard, return false;
 //=================================================================================================
 bool HAL_GetClipboardUpdated()

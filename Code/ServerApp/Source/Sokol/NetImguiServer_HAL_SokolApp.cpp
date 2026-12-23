@@ -3,7 +3,6 @@
 #if HAL_API_PLATFORM_SOKOL
 #include <Private/NetImgui_Shared.h>
 
-
 namespace NetImguiServer { namespace App
 {
 
@@ -23,7 +22,6 @@ bool HAL_Startup(const char* CmdLine)
 //=================================================================================================
 void HAL_Shutdown()
 {
-
 }
 
 //=================================================================================================
@@ -59,16 +57,16 @@ const char* HAL_GetServerName()
 // HAL GET CLIPBOARD UPDATED
 // Detect when clipboard had a content change and we should refetch it on the Server and
 // forward it to the Clients
-// 
+//
 // Note: We rely on Dear ImGui for Clipboard Get/Set but want to avoid constantly reading then
-// converting it to a UTF8 text. If the Server platform doesn't support tracking change, 
+// converting it to a UTF8 text. If the Server platform doesn't support tracking change,
 // return true. If the Server platform doesn't support any clipboard, return false;
 //=================================================================================================
 bool HAL_GetClipboardUpdated()
-{	
+{
 	// Update Clipboard content every second
-	static std::chrono::steady_clock::time_point sLastCheck = std::chrono::steady_clock::now();
-	std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+	static std::chrono::steady_clock::time_point sLastCheck	= std::chrono::steady_clock::now();
+	std::chrono::steady_clock::time_point now				= std::chrono::steady_clock::now();
 	if( (now - sLastCheck) > std::chrono::seconds(1) )
 	{
 		sLastCheck = now;

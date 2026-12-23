@@ -3,11 +3,11 @@
 //-------------------------------------------------------------------------------------------------
 // Sample testing render of large amount of shapes, pushing the vertices count past the 65k
 // limit of 16bits indices.
-// 
-// Note: This source file is compiled under 2 samples projects, one with Dear ImGui using 
+//
+// Note: This source file is compiled under 2 samples projects, one with Dear ImGui using
 //		 16bits indices and the other one using 32 bits indices.
-// 
-// Note: This sample is meant as a UnitTest ensuring large draws amount is handled properly on 
+//
+// Note: This sample is meant as a UnitTest ensuring large draws amount is handled properly on
 //		 NetImgui Server application
 //=================================================================================================
 
@@ -21,8 +21,8 @@
 class SampleIndex : public Sample::Base
 {
 public:
-					SampleIndex() : Base(sizeof(ImDrawIdx) == 2 ? "SampleIndex16Bits" : "SampleIndex32Bits") {}
-virtual void		Draw() override;
+						SampleIndex() : Base(sizeof(ImDrawIdx) == 2 ? "SampleIndex16Bits" : "SampleIndex32Bits") {}
+	virtual void		Draw() override;
 };
 
 //=================================================================================================
@@ -44,7 +44,7 @@ void SampleIndex::Draw()
 	// (1) Start a new Frame
 	//---------------------------------------------------------------------------------------------
 	if (NetImgui::NewFrame(true))
-	{		
+	{
 		//-----------------------------------------------------------------------------------------
 		// (2) Draw ImGui Content
 		//-----------------------------------------------------------------------------------------
@@ -58,14 +58,14 @@ void SampleIndex::Draw()
 			ImGui::TextWrapped("This sample is meant as a UnitTest ensuring large draws amount is handled properly on NetImgui Server application");
 			ImGui::NewLine();
 
-			static size_t sIndexSize =  sizeof(ImDrawIdx); // Using a static value to prevent VS warning :/ (C4127: Conditional Expression is Constant)
+			static size_t sIndexSize = sizeof(ImDrawIdx); // Using a static value to prevent VS warning :/ (C4127: Conditional Expression is Constant)
 			if( sIndexSize == 2 ){
 				ImGui::TextWrapped("Note: This sample uses Dear ImGui compiled with 16bits indices. Meaning that each draw will be splitted in multiple drawcalls of less than 65k vertices each.");
 			}
 			else {
 				ImGui::TextWrapped("Note: This sample uses Dear ImGui compiled with 32bits indices. Meaning that each draw can be sent as a single drawcall, even when having more than 65k vertices.");
 			}
-			
+
 			ImGui::NewLine();
 
 			ImDrawList* draw_list	= ImGui::GetWindowDrawList();
@@ -83,7 +83,6 @@ void SampleIndex::Draw()
 			}
 		}
 		ImGui::End();
-
 
 		//-----------------------------------------------------------------------------------------
 		// (3) Finish the frame, preparing the drawing data and...

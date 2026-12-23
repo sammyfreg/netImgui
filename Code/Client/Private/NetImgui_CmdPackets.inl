@@ -45,7 +45,7 @@ void ImguiDrawGroup::ToOffsets()
 	}
 }
 
-bool CmdInput::IsKeyDown( CmdInput::NetImguiKeys netimguiKey) const
+bool CmdInput::IsKeyDown(CmdInput::NetImguiKeys netimguiKey) const
 {
 	uint32_t valIndex	= netimguiKey/64;
 	uint64_t valMask	= 0x0000000000000001ull << (netimguiKey%64);
@@ -65,7 +65,6 @@ bool CmdBackground::operator!=(const CmdBackground& cmp)const
 {
 	return (*this == cmp) == false;
 }
-
 
 void CmdClipboard::ToPointers()
 {

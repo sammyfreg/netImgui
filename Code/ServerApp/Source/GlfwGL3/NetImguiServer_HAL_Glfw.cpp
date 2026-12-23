@@ -15,14 +15,14 @@
 
 	#include <windows.h>
 	#include <tchar.h>
-	#include <shlobj_core.h> 
+	#include <shlobj_core.h>
 	#include <WinSock2.h>
 	#include <WS2tcpip.h>
 	#include "../resource.h"
 
 	// WIN MAIN
-	// Main window method expected as as Win32 Application. 
-	// Original 'main' method used by Dear ImGui sample is intended for a console Application, so we 
+	// Main window method expected as as Win32 Application.
+	// Original 'main' method used by Dear ImGui sample is intended for a console Application, so we
 	// need to provided expected entry point and manually call main.
 	int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ LPWSTR lpCmdLine, _In_ int nCmdShow)
 	{
@@ -34,7 +34,6 @@
 	}
 #endif // _WIN32
 //=================================================================================================
-
 
 namespace NetImguiServer { namespace App
 {
@@ -52,7 +51,7 @@ bool HAL_Startup(const char* CmdLine)
 	HICON appIconBig				= LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_NETIMGUIAPP));
 	HICON appIconSmall				= LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_SMALL));
 	ImGuiViewport* main_viewport	= ImGui::GetMainViewport();
-    HWND hwnd						= reinterpret_cast<HWND>(main_viewport->PlatformHandleRaw);
+	HWND hwnd						= reinterpret_cast<HWND>(main_viewport->PlatformHandleRaw);
 	SendMessage(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(appIconBig));
 	SendMessage(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(appIconSmall));
 #endif
@@ -65,7 +64,6 @@ bool HAL_Startup(const char* CmdLine)
 //=================================================================================================
 void HAL_Shutdown()
 {
-
 }
 
 //=================================================================================================
@@ -151,13 +149,13 @@ const char* HAL_GetServerName()
 // HAL GET CLIPBOARD UPDATED
 // Detect when clipboard had a content change and we should refetch it on the Server and
 // forward it to the Clients
-// 
+//
 // Note: We rely on Dear ImGui for Clipboard Get/Set but want to avoid constantly reading then
-// converting it to a UTF8 text. If the Server platform doesn't support tracking change, 
+// converting it to a UTF8 text. If the Server platform doesn't support tracking change,
 // return true. If the Server platform doesn't support any clipboard, return false;
 //=================================================================================================
 bool HAL_GetClipboardUpdated()
-{	
+{
 #ifdef _WIN32
 	static DWORD sClipboardSequence(0);
 	DWORD clipboardSequence = GetClipboardSequenceNumber();
@@ -167,8 +165,8 @@ bool HAL_GetClipboardUpdated()
 	}
 #else
 	// Update Clipboard content every second
-	static std::chrono::steady_clock::time_point sLastCheck = std::chrono::steady_clock::now();
-	std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+	static std::chrono::steady_clock::time_point sLastCheck	= std::chrono::steady_clock::now();
+	std::chrono::steady_clock::time_point now				= std::chrono::steady_clock::now();
 	if( (now - sLastCheck) > std::chrono::seconds(1) )
 	{
 		sLastCheck = now;
@@ -180,4 +178,4 @@ bool HAL_GetClipboardUpdated()
 
 }} // namespace NetImguiServer { namespace App
 
-#endif // HAL_API_PLATFORM_WIN32DX11
+#endif // HAL_API_PLATFORM_GLFW_GL3
