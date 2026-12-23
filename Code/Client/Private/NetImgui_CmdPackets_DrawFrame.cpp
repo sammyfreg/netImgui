@@ -328,13 +328,18 @@ CmdDrawFrame* DecompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const C
 //=================================================================================================
 CmdDrawFrame* ConvertToCmdDrawFrame(const ImDrawData* pDearImguiData, ImGuiMouseCursor mouseCursor)
 {
+#if IMGUI_VERSION_NUM >= 18980
+	const int drawListCount	= pDearImguiData->CmdLists.Size;
+#else
+	const int drawListCount	= pDearImguiData->CmdListsCount;
+#endif
 	//-----------------------------------------------------------------------------------------
 	// Find memory needed for entire DrawFrame Command
 	//-----------------------------------------------------------------------------------------
 	static_assert(sizeof(CmdDrawFrame) % ComDataSize == 0, "Make sure Command Data is aligned to com data type size");
 	size_t neededDataCount	 = DivUp(sizeof(CmdDrawFrame), ComDataSize);
-	neededDataCount			+= DivUp(static_cast<size_t>(pDearImguiData->CmdListsCount) * sizeof(ImguiDrawGroup), ComDataSize);
-	for(int n = 0; n < pDearImguiData->CmdListsCount; n++)
+	neededDataCount			+= DivUp(static_cast<size_t>(drawListCount) * sizeof(ImguiDrawGroup), ComDataSize);
+	for(int n = 0; n < drawListCount; n++)
 	{
 		const ImDrawList* pCmdList	= pDearImguiData->CmdLists[n];
 		bool is16Bit				= pCmdList->VtxBuffer.size() <= 0xFFFF;
@@ -353,7 +358,7 @@ CmdDrawFrame* ConvertToCmdDrawFrame(const ImDrawData* pDearImguiData, ImGuiMouse
 	pDrawFrame->mDisplayArea[1]		= pDearImguiData->DisplayPos.y;
 	pDrawFrame->mDisplayArea[2]		= pDearImguiData->DisplayPos.x + pDearImguiData->DisplaySize.x;
 	pDrawFrame->mDisplayArea[3]		= pDearImguiData->DisplayPos.y + pDearImguiData->DisplaySize.y;
-	pDrawFrame->mDrawGroupCount		= static_cast<uint32_t>(pDearImguiData->CmdListsCount);
+	pDrawFrame->mDrawGroupCount		= static_cast<uint32_t>(drawListCount);
 	SetAndIncreaseDataPointer(pDrawFrame->mpDrawGroups, static_cast<uint32_t>(pDrawFrame->mDrawGroupCount * sizeof(ImguiDrawGroup)), pDataOutput);
 	
 	//-----------------------------------------------------------------------------------------

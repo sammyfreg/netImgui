@@ -328,9 +328,11 @@ void EndFrame(void)
 			if( imDrawData )
 			{
 				imDrawData->CmdLists.resize(0);
-				imDrawData->CmdListsCount = 0;
 				imDrawData->TotalIdxCount = 0;
 				imDrawData->TotalVtxCount = 0;
+			#if IMGUI_VERSION_NUM < 19300
+				imDrawData->CmdListsCount = 0;
+			#endif
 			}
 			ImGui::GetStyle().FontScaleDpi	= client.mFontSavedScaling;
 		#endif
