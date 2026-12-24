@@ -418,7 +418,7 @@ bool Communications_Initialize(ClientInfo& client)
 	// Sleep instead of busy-waiting, and abort the handshake when the Server goes silent
 	const std::chrono::steady_clock::time_point handshakeTimeoutTime	= std::chrono::steady_clock::now() + std::chrono::seconds(5);
 	bool bHandshakeTimedOut												= false;
-	while( !PendingRcv.IsDone() && !bHandshakeTimedOut && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
+	while( !client.ConnectionIsTerminated(connectionEpoch) && !PendingRcv.IsDone() && !bHandshakeTimedOut && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
 	{
 		while( !client.ConnectionIsTerminated(connectionEpoch) && !bHandshakeTimedOut && !Network::DataReceivePending(client.mpSocketPending) ){
 			std::this_thread::sleep_for(std::chrono::microseconds(250)); // Idle until we receive the remote data
