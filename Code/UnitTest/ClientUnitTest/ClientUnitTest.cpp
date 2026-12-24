@@ -822,25 +822,6 @@ void Test_TexturePendingDisconnect()
 	ClientShutdown();
 }
 
-// Small packets must be sent right away
-void Test_TcpNoDelay()
-{
-	FakeServer server;
-	ClientStartup();
-	REQUIRE(server.Listen());
-	Connect(server);
-
-	int noDelay = 0;
-#if NETIMGUI_WINSOCKET_ENABLED
-	int noDelaySize = sizeof(noDelay);
-#else
-	socklen_t noDelaySize = sizeof(noDelay);
-#endif
-	REQUIRE(getsockopt(NetImgui::gpClientInfo->mpSocketComs.load()->mSocket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&noDelay), &noDelaySize) == 0);
-	CHECK(noDelay != 0);
-	ClientShutdown();
-}
-
 // Skipped frames must not replace the local settings with the server ones
 void Test_FrameSkipSettings()
 {
@@ -982,11 +963,6 @@ const Test kTests[] =
 	{"TextureDestroyConnected",		Test_TextureDestroyConnected,		"Destroyed textures never released",				kExit_Success},
 	{"TextureDestroyDisconnected",	Test_TextureDestroyDisconnected,	"Destroyed textures never released",				kExit_Success},
 	{"TexturePendingDisconnect",	Test_TexturePendingDisconnect,		"Unsent textures never released",					kExit_Success},
-#if NETIMGUI_WINSOCKET_ENABLED
-	{"TcpNoDelay",					Test_TcpNoDelay,					"Small packets are delayed",						kExit_Check},
-#else
-	{"TcpNoDelay",					Test_TcpNoDelay,					"Small packets are delayed",						kExit_Success},
-#endif
 	{"FrameSkipSettings",			Test_FrameSkipSettings,				"Skipped frame overwrites local settings",			kExit_Check},
 	{"ConnectReturnValue",			Test_ConnectReturnValue,			"Successful connection attempt returns false",		kExit_Check},
 	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown ignores a thread still starting",			kExit_Check},

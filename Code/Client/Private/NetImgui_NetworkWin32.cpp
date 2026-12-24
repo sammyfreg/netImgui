@@ -25,7 +25,7 @@ struct SocketInfo
 		ioctlsocket(mSocket, static_cast<long>(FIONBIO), &kNonBlocking);
 
 		constexpr DWORD	kComsNoDelay = 1;
-		setsockopt(mSocket, SOL_SOCKET, TCP_NODELAY, reinterpret_cast<const char*>(&kComsNoDelay), sizeof(kComsNoDelay));
+		setsockopt(mSocket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&kComsNoDelay), sizeof(kComsNoDelay));
 
 		const int kComsSendBuffer = static_cast<int>(2*kSendSizeMax);
 		setsockopt(mSocket, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&kComsSendBuffer), sizeof(kComsSendBuffer));
