@@ -239,13 +239,21 @@ void Client::Uninitialize()
 	}
 	mTextureTable.clear();
 
+	// Texture commands received but not processed yet
+	while( mPendingTextureReadIndex != mPendingTextureWriteIndex ){
+		NetImgui::Internal::netImguiDeleteSafe(mpPendingTextures[mPendingTextureReadIndex % IM_ARRAYSIZE(mpPendingTextures)]);
+		mPendingTextureReadIndex = mPendingTextureReadIndex + 1;
+	}
+
 	mPendingImguiDrawDataIn.Free();
+	mPendingClipboardIn.Free();
 	mPendingBackgroundIn.Free();
 	mPendingClientNameIn.Free();
 	mPendingInputOut.Free();
 	mPendingClipboardOut.Free();
 
 	NetImgui::Internal::netImguiDeleteSafe(mpImguiDrawData);
+	NetImgui::Internal::netImguiDeleteSafe(mpPendingDrawData);
 	NetImgui::Internal::netImguiDeleteSafe(mpFrameDrawPrev);
 	if (mpBGContext) {
 		ImGui::DestroyContext(mpBGContext);
@@ -261,8 +269,24 @@ void Client::Uninitialize()
 	mbFocusOnConnect				= false;
 	mbWindowShown					= false;
 	mbTabRestore					= false;
-	mbIsFree						= true;
 	mBGNeedUpdate					= true;
+
+	// Values specific to the previous client. Visibility and area size must be cleared too,
+	// for the next client to be seen as displayed for the first time (and receive the clipboard)
+	mbIsVisible						= false;
+	mAreaSizeX						= 0;
+	mAreaSizeY						= 0;
+	mMouseWheelPos[0]				= 0.f;
+	mMouseWheelPos[1]				= 0.f;
+	mPendingInputChars.clear();
+	mRGBA32_R_Shift					= 0;
+	mRGBA32_G_Shift					= 0;
+	mRGBA32_B_Shift					= 0;
+	mRGBA32_A_Shift					= 0;
+	mRGBA32_A_Mask					= 0;
+
+	// Set last, this entry can be used by a new connection from now on
+	mbIsFree						= true;
 }
 
 //=================================================================================================
