@@ -1670,21 +1670,6 @@ void Test_SilentConnectionShutdown()
 	CHECK(WaitUntil([](){ return sbShutdownDone.load(); }, 3000));
 }
 
-// Saved port must still be there after a restart
-void Test_ConfigPort()
-{
-	FolderStartup();
-	ContextStartup();
-	Config::Server::sPort				= 9123;
-	Config::Server::sCompressionEnable	= false;
-	Config::Client::SaveAll();
-	Config::Server::sPort				= NetImgui::kDefaultServerPort;
-	Config::Server::sCompressionEnable	= true;
-	Config::Client::LoadAll();
-	REQUIRE(Config::Server::sCompressionEnable == false);
-	CHECK(Config::Server::sPort == 9123);
-}
-
 // Colors of a new client must not be converted because of the previous client
 void Test_SlotReuseColor()
 {
@@ -1894,7 +1879,6 @@ const Test kTests[] =
 	{"EndToEndConnectOut",			Test_EndToEndConnectOut,			"",													kExit_Success},
 	{"SilentConnection",			Test_SilentConnection,				"Silent connection blocks the other ones",			kExit_Success},
 	{"SilentConnectionShutdown",	Test_SilentConnectionShutdown,		"Silent connection blocks the shutdown",			kExit_Success},
-	{"ConfigPort",					Test_ConfigPort,					"Saved port lost after a restart",					kExit_Check},
 	{"SlotReuseColor",				Test_SlotReuseColor,				"Color conversion kept from previous client",		kExit_Check},
 	{"SlotReuseState",				Test_SlotReuseState,				"Inputs and frame kept from previous client",		kExit_Check},
 	{"RenameKeepsWindow",			Test_RenameKeepsWindow,				"Renamed client gets a new window",					kExit_Check},

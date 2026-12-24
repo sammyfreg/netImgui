@@ -364,7 +364,7 @@ void Client::LoadConfigFile(eConfigType configFileType)
 	outputFile.close();
 
 	uint32_t configVersion		= GetPropertyValue(configRoot, kConfigField_Version,						0u);
-	Server::sPort				= GetPropertyValue(configRoot, kConfigField_ServerPort,						NetImgui::kDefaultServerPort);
+	Server::sPort				= GetPropertyValue(configRoot, kConfigField_ServerPort,						Server::sPort);
 	Server::sRefreshFPSActive	= GetPropertyValue(configRoot, kConfigField_ServerRefreshActive,			Server::sRefreshFPSActive);
 	Server::sRefreshFPSInactive	= GetPropertyValue(configRoot, kConfigField_ServerRefreshInactive,			Server::sRefreshFPSInactive);
 	Server::sDPIScaleRatio		= GetPropertyValue(configRoot, kConfigField_ServerDPIScaleRatio,			Server::sDPIScaleRatio);
