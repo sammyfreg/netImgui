@@ -211,8 +211,14 @@ void Communications_Outgoing_Frame(ClientInfo& client)
 			// Save DrawCmd for next frame delta compression
 			else {
 				pPendingDraw->mCompressed		= false;
+				netImguiDeleteSafe(client.mpCmdDrawLast);
 				client.mpCmdDrawLast			= pPendingDraw;
 			}
+		}
+		// Server now uses this uncompressed frame as its latest one, so our older copy
+		// can no longer be used as a delta base when compression gets re-enabled
+		else {
+			netImguiDeleteSafe(client.mpCmdDrawLast);
 		}
 		client.mServerCompressionSkip = false;
 
