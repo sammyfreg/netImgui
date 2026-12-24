@@ -280,15 +280,23 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 	if( !PendingSend.IsError() )
 	{
 		PendingRcv.pCommand	= reinterpret_cast<CmdPendingRead*>(&cmdVersionRcv);
-		while( !PendingRcv.IsDone() && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
+		// Sleep instead of busy-waiting, and abort the handshake when the Client stays silent,
+		// since other connections wait on this one to be done
+		const std::chrono::steady_clock::time_point handshakeTimeoutTime	= std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		bool bHandshakeTimedOut												= false;
+		while( !gbShutdown && !bHandshakeTimedOut && !PendingRcv.IsDone() && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
 		{
-			while( !gbShutdown && !::Network::DataReceivePending(pClientSocket) ){
-				std::this_thread::yield(); // Idle until we receive the remote data
+			while( !gbShutdown && !bHandshakeTimedOut && !::Network::DataReceivePending(pClientSocket) ){
+				std::this_thread::sleep_for(std::chrono::microseconds(250)); // Idle until we receive the remote data
+				bHandshakeTimedOut = std::chrono::steady_clock::now() >= handshakeTimeoutTime;
 			}
-			::Network::DataReceive(pClientSocket, PendingRcv);
+			if( !gbShutdown && !bHandshakeTimedOut ){
+				::Network::DataReceive(pClientSocket, PendingRcv);
+			}
 		}
 
-		if( !gbShutdown && !PendingRcv.IsError() )
+		// Never validate a handshake we gave up waiting on
+		if( !gbShutdown && !bHandshakeTimedOut && !PendingRcv.IsError() )
 		{
 			//-------------------------------------------------------------------------------------
 			// Connection accepted, initialize client
