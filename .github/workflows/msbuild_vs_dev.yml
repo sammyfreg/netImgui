@@ -1,12 +1,12 @@
 # Using 2 similars yml files, to get unique name displayed in build tag
 # (Can't seem to use variable object to retrieve branch name when setting action name)
-name: (Build VS2026 Main) 
+name: (Build VS2026 Dev) 
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "dev" ]
   pull_request:
-    branches: [ "master" ]
+    branches: [ "dev" ]
 
 env:
   # Path to the solution file relative to the root of the project.
@@ -33,8 +33,8 @@ jobs:
     - name: Setup dotnet
       uses: actions/setup-dotnet@v5
       with:
-        global-json-file: "./Build/Sharpmake/Sharpmake.Application.runtimeconfig.json"
-    
+        global-json-file: "./Build/Sharpmake/Sharpmake.Application.runtimeconfig.json"      
+          
     - name: Generate Solutions
       working-directory: ${{env.GITHUB_WORKSPACE}}
       run: ./GenerateProject.bat 1
@@ -48,3 +48,7 @@ jobs:
       # Add additional options to the MSBuild command line here (like platform or verbosity level).
       # See https://docs.microsoft.com/visualstudio/msbuild/msbuild-command-line-reference
       run: msbuild /m /p:Configuration=${{env.BUILD_CONFIGURATION}} ${{env.SOLUTION_FILE_PATH}}
+
+    - name: Unit Test
+      working-directory: ${{env.GITHUB_WORKSPACE}}
+      run: ./RunUnitTest.bat 1

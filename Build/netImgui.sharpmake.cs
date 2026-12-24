@@ -272,9 +272,99 @@ namespace NetImgui
 		}
 	}
 	
+	//-------------------------------------------------------------------------
+	// Automated tests, running the NetImgui client against a fake server.
+	// Console program that compiles the NetImgui sources directly, to have
+	// access to the client internal state. See 'RunUnitTest.bat'
+	//-------------------------------------------------------------------------
+	[Sharpmake.Generate]
+	public class ProjectClientUnitTest : ProjectBase
+	{
+		public ProjectClientUnitTest()
+		: base(true)
+		{
+			Name			= "ClientUnitTest";
+			SourceRootPath	= NetImguiTarget.GetPath(@"\Code\UnitTest\ClientUnitTest");
+			AdditionalSourceRootPaths.Add(NetImguiTarget.GetPath(@"\Code\UnitTest\Common"));
+		}
+
+		public override void ConfigureAll(Configuration conf, NetImguiTarget target)
+		{
+			base.ConfigureAll(conf, target);
+			AddDependencyImguiIndex16(conf, target);
+			conf.IncludePaths.Add(NetImguiTarget.GetPath(ProjectImgui.sDefaultPath));
+			conf.Options.Add(Options.Vc.Linker.SubSystem.Console);
+			conf.LibraryFiles.Add("ws2_32.lib");
+		}
+	}
+
+	//-------------------------------------------------------------------------
+	// Automated tests, running the NetImguiServer against a fake client.
+	// Console program that compiles the server sources, without its rendering.
+	// Windows only. See 'RunUnitTest.bat'
+	//-------------------------------------------------------------------------
+	[Sharpmake.Generate]
+	public class ProjectServerUnitTest : ProjectBase
+	{
+		public ProjectServerUnitTest()
+		: base(true)
+		{
+			Name			= "ServerUnitTest";
+			SourceRootPath	= NetImguiTarget.GetPath(@"\Code\UnitTest\ServerUnitTest");
+			AdditionalSourceRootPaths.Add(NetImguiTarget.GetPath(@"\Code\UnitTest\Common"));
+
+			string serverPath = NetImguiTarget.GetPath(@"\Code\ServerApp\Source\");
+			SourceFiles.Add(serverPath + "NetImguiServer_App.cpp");
+			SourceFiles.Add(serverPath + "NetImguiServer_Config.cpp");
+			SourceFiles.Add(serverPath + "NetImguiServer_Network.cpp");
+			SourceFiles.Add(serverPath + "NetImguiServer_RemoteClient.cpp");
+			SourceFiles.Add(serverPath + "NetImguiServer_UI.cpp");
+			SourceFiles.Add(serverPath + @"Custom\NetImguiServer_App_Custom.cpp");
+		}
+
+		public override void ConfigureAll(Configuration conf, NetImguiTarget target)
+		{
+			base.ConfigureAll(conf, target);
+
+			// Same settings as 'ProjectNetImguiServer'
+			AddDependencyImguiServer(conf, target);
+			conf.Defines.Add("IS_NETIMGUISERVER=1");
+			conf.Defines.Add("ImTextureUserID=ImU64");
+			conf.IncludePaths.Add(NetImguiTarget.GetPath(@"\Code\ServerApp\Source"));
+			conf.IncludePaths.Add(NetImguiTarget.GetPath(ProjectImgui.sDefaultPath));
+			if ( target.Compiler == Compiler.Clang ){
+				conf.AdditionalCompilerOptions.Add("-Wno-deprecated-literal-operator"); // caused by json header include
+			}
+
+			conf.Options.Add(Options.Vc.Linker.SubSystem.Console);
+			conf.LibraryFiles.Add("ws2_32.lib");
+		}
+	}
+
 	//=============================================================================================
 	// SOLUTIONS
 	//=============================================================================================
+	[Sharpmake.Generate]
+	public class SolutionUnitTest : SolutionBase
+	{
+		public SolutionUnitTest() : base("netImgui_UnitTest") { }
+
+		public override void ConfigureAll(Configuration conf, NetImguiTarget target)
+		{
+			base.ConfigureAll(conf, target);
+			AddUnitTestProjects(conf, target);
+		}
+
+		public static void AddUnitTestProjects(Configuration conf, NetImguiTarget target)
+		{
+			string SolutionFolder = "UnitTests";
+			conf.AddProject<ProjectClientUnitTest>(target, false, SolutionFolder);
+			if( target.Platform == Platform.win64 || target.Platform == Platform.win32 ){
+				conf.AddProject<ProjectServerUnitTest>(target, false, SolutionFolder);
+			}
+		}
+	}
+
 	[Sharpmake.Generate]
     public class SolutionSample : SolutionBase
     {
@@ -326,6 +416,7 @@ namespace NetImgui
         {
 			base.ConfigureAll(conf, target);
 			conf.AddProject<ProjectNetImguiServer>(target);
+			SolutionUnitTest.AddUnitTestProjects(conf, target);
 			SolutionSample.AddSampleProjects(conf, target);
 			Utility.AddCompatibilityProjects(conf, target);
 		}
@@ -336,6 +427,7 @@ namespace NetImgui
             arguments.Generate<SolutionAll>();
 			arguments.Generate<SolutionServer>();
 			arguments.Generate<SolutionSample>();
+			arguments.Generate<SolutionUnitTest>();
         }		
 	}
 }
