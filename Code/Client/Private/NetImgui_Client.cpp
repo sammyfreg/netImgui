@@ -483,6 +483,32 @@ bool Communications_Initialize(ClientInfo& client)
 }
 
 //=================================================================================================
+// COMMUNICATIONS DRAIN TEXTURES
+// Connection is ending, texture commands not sent yet never will be. Mark them as 'sent' so they
+// can be released from our tracking (textures still in use are sent again on next connection,
+// see 'ContextOverride').
+// Note: 'mTextureServerLock' must be held by the caller
+//=================================================================================================
+void Communications_DrainTextures(ClientInfo& client)
+{
+	// Command that was in the middle of being sent
+	if( client.mPendingSend.pCommand ){
+		client.mPendingSend.pCommand->mSent = true;
+	}
+
+	// Commands still waiting for their turn
+	CmdTexture* pPendingTexture		= client.mTextureServerPending;
+	client.mTextureServerPending	= nullptr;
+	while( pPendingTexture )
+	{
+		CmdTexture* pNextTexture	= pPendingTexture->mpNext;
+		pPendingTexture->mpNext		= nullptr;
+		pPendingTexture->mSent		= true;
+		pPendingTexture				= pNextTexture;
+	}
+}
+
+//=================================================================================================
 // COMMUNICATIONS MAIN LOOP
 //=================================================================================================
 void Communications_Loop(void* pClientVoid)
@@ -507,7 +533,11 @@ void Communications_Loop(void* pClientVoid)
 		}
 	}
 
+	// Socket is cleared under the same lock as the drain, so no texture command can be added in between
+	std::unique_lock<std::mutex> textureLock(pClient->mTextureServerLock);
+	Communications_DrainTextures(*pClient);
 	Network::SocketInfo* pSocket = pClient->mpSocketComs.exchange(nullptr);
+	textureLock.unlock();
 	if (pSocket){
 		NetImgui::Internal::Network::Disconnect(pSocket);
 	}
@@ -643,6 +673,9 @@ void ClientInfo::ContextOverride()
 {
 	ScopedImguiContext scopedSourceCtx(mpContext);
 
+	// Fetched before sending anything, so a connection replaced while in this function is detected on next frame
+	mContextOverrideEpoch = mConnectionEpochActive;
+
 	// Keep a copy of original settings of this context
 	mSavedContextValues.Save(mpContext);
 	mLastOutgoingDrawCheckTime = std::chrono::steady_clock::now();
@@ -677,8 +710,9 @@ void ClientInfo::ContextOverride()
 #endif
 
 		// Resend every tracked textures
+		// Note: 'mSent' is only false when already waiting to be sent on this new connection
 		for(auto textureCmd : mTextureCmdTracked ){
-			if( textureCmd->mStatus == CmdTexture::eType::Create && !textureCmd->mCanDeleteCmd ){
+			if( textureCmd->mStatus == CmdTexture::eType::Create && !textureCmd->mCanDeleteCmd && textureCmd->mSent ){
 				TextureCmdServerAdd(*textureCmd);
 			}
 		}
@@ -901,10 +935,16 @@ void ClientInfo::ManagedTextureUpdate(bool bResendAll)
 	}
 #endif
 
-	//---------------------------------------------------------------------------------------------
-	// As soon as we detect a command to be un-needed, release it
-	// Note:User created TextureCommand are kept alive since they are not
-	//		tracked by Dear ImGui and could be needed for resend later
+	TextureCmdRelease();
+}
+
+//=================================================================================================
+// As soon as we detect a command to be un-needed, release it
+// Note:User created TextureCommand are kept alive since they are not
+//		tracked by Dear ImGui and could be needed for resend later
+//=================================================================================================
+void ClientInfo::TextureCmdRelease()
+{
 	if( mbTextureCmdUpdated )
 	{
 		mbTextureCmdUpdated = false;
@@ -949,11 +989,13 @@ CmdTexture* ClientInfo::TextureCmdAllocate(ClientTextureID clientTexID, uint16_t
 		pCmdTexture->mTextureClientID	= clientTexID;
 		pCmdTexture->mFormat			= static_cast<uint8_t>(format);
 		pCmdTexture->mUpdatable			= false;
+		pCmdTexture->mCanDeleteCmd		= !IsValid;	// Destroy commands are never needed again once sent
 	}
 	return pCmdTexture;
 }
 
 // Start tracking this client texture
+// Note: Command might already be released when this returns, do not use it afterward
 void ClientInfo::TextureCmdAdd(CmdTexture& cmdTexture)
 {
 	// Find entries with same ID, so we can let system know it is safe to delete it
@@ -969,6 +1011,7 @@ void ClientInfo::TextureCmdAdd(CmdTexture& cmdTexture)
 	TextureCmdServerAdd(cmdTexture);			// Request texture to be sent over to Server
 	mTextureCmdTracked.push_back(&cmdTexture);	// Add the new entry needing to be tracked
 	mbTextureCmdUpdated = true;					// Let the system know there's been some changes
+	TextureCmdRelease();						// Not only done in 'EndFrame', since it might not be called while disconnected
 }
 
 // Helper method to create an add TextureCmd to destroy requested ClientTexID
@@ -992,11 +1035,12 @@ void ClientInfo::TextureCmdServerAdd(CmdTexture& cmdTexture)
 		cmdTexture.mpTextureData.ToOffset();
 	}
 
+	// Connection status must be tested under the lock, the list is emptied when connection ends
+	std::lock_guard<std::mutex> guard(mTextureServerLock);
 	if( IsConnected() )
 	{
 		// Find last added entry and remove all unprocessed texture commands with same id
 		// (only need latest create/destroy action but can have multiple update queued)
-		std::lock_guard<std::mutex> guard(mTextureServerLock);
 		// List walked through a local head, then published back to the atomic member
 		CmdTexture* pPendingHead  = mTextureServerPending;
 		CmdTexture** ppTexNextPtr = &pPendingHead;
@@ -1021,6 +1065,11 @@ void ClientInfo::TextureCmdServerAdd(CmdTexture& cmdTexture)
 		cmdTexture.mpNext	= nullptr;
 		*ppTexNextPtr		= &cmdTexture;
 		mTextureServerPending = pPendingHead; // Publish the updated list head
+	}
+	// Nothing to wait for, command can be released as soon as it is un-needed
+	else
+	{
+		cmdTexture.mSent	= true;
 	}
 }
 

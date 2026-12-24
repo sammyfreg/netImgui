@@ -59,7 +59,7 @@ struct Test
 {
 	const char*	mName;
 	void		(*mFunction)();
-	const char*	mBug;		// Work list entry covered by this test
+	const char*	mBug;		// Short description of the bug covered by this test (empty when none)
 	eExitCode	mExpected;	// 'kExit_Success', or how the test fails until the bug is fixed
 };
 
@@ -169,7 +169,7 @@ int RunAllTests(const Test (&tests)[TCount], const char* programPath, const char
 	#if defined(_WIN32)
 		command				= "\"" + command + "\""; // 'cmd.exe' removes the first and last quotes
 	#endif
-		printf("[ RUN  ] %s%s%s\n", test.mName, test.mBug[0] ? " " : "", test.mBug);
+		printf("[ RUN  ] %s%s%s\n", test.mName, test.mBug[0] ? " - Covers bug: " : "", test.mBug);
 		fflush(stdout);
 		const int result	= system(command.c_str());
 	#if defined(_WIN32)
@@ -183,11 +183,11 @@ int RunAllTests(const Test (&tests)[TCount], const char* programPath, const char
 			countPassed++;
 		}
 		else if( exitCode == kExit_Success ){
-			printf("[ FAIL ] %s: Bug %s seems fixed. Change this test to 'kExit_Success' in 'kTests'\n", test.mName, test.mBug);
+			printf("[ FAIL ] %s: Bug seems fixed (%s). Change this test to 'kExit_Success' in 'kTests'\n", test.mName, test.mBug);
 			countFailed++;
 		}
 		else if( exitCode == test.mExpected ){
-			printf("[KNOWN ] %s: Bug %s not fixed yet\n", test.mName, test.mBug);
+			printf("[KNOWN ] %s: Bug not fixed yet (%s)\n", test.mName, test.mBug);
 			countKnown++;
 		}
 		else{

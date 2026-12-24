@@ -76,6 +76,7 @@ struct ClientInfo
 	void								TextureCmdAdd(CmdTexture& cmdTexture);
 	void								TextureDestroyCmdAdd(ClientTextureID clientTexID);
 	void								TextureCmdServerAdd(CmdTexture& cmdTexture);		// Add CmdTexture to list of command waiting for send off to Server
+	void								TextureCmdRelease();							// Free tracked CmdTexture that are not needed anymore
 	void								ManagedTextureClear();
 	void								ManagedTextureUpdate(bool bResendAll=false);		// Process Backend ImGui textures
 
@@ -155,7 +156,8 @@ struct ClientInfo
 	std::atomic<float>					mDesiredFps					= {30.f};	// How often we should update the remote drawing. Received from server
 	ImGuiID								mhImguiHookNewframe			= {0};
 	ImGuiID								mhImguiHookEndframe			= {0};
-	uint8_t								mPadding[12-sizeof(void*)]	= {};		// Only padding needed : 4 bytes in 64 bits, 8 bytes in 32 bits
+	uint32_t							mContextOverrideEpoch		= {0};		// Connection that the context was overridden for (see 'mConnectionEpochActive')
+	uint8_t								mPadding[16-sizeof(void*)]	= {};		// Keeps the size a multiple of 8 : 8 bytes in 64 bits (array can't be empty), 12 bytes in 32 bits
 
 #if !NETIMGUI_IMGUI_TEXTURES_ENABLED	// Method and data to track old font system status
 	bool								OldFontIsChanged()const;				// Detect Font atlas changes

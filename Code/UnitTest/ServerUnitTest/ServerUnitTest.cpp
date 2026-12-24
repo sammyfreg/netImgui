@@ -1310,7 +1310,7 @@ void Test_InvalidHandshake()
 	ServerShutdown();
 }
 
-// S13: Version command bigger than expected. The rest of it would be written past the end of the variable
+// Version command bigger than expected. The rest of it would be written past the end of the variable
 void Test_InvalidHandshakeSize()
 {
 	FakeClient client;
@@ -1323,7 +1323,7 @@ void Test_InvalidHandshakeSize()
 	ServerShutdown();
 }
 
-// S13: Invalid commands must be ignored, or end the connection.
+// Invalid commands must be ignored, or end the connection.
 // Checked before the server main loop is able to use the command, since the result would be unpredictable
 template <typename TCondition>
 void CheckCommandRefused(FakeClient& client, TCondition isReceived)
@@ -1641,10 +1641,10 @@ void Test_EndToEndConnectOut()
 }
 
 //=================================================================================================
-// TESTS : Work list bugs
+// TESTS : Specific bugs
 //=================================================================================================
 
-// B8: A connection that never answers must not prevent others from connecting
+// A connection that never answers must not prevent others from connecting
 void Test_SilentConnection()
 {
 	FakeClient clientSilent, clientValid;
@@ -1657,7 +1657,7 @@ void Test_SilentConnection()
 	ServerShutdown();
 }
 
-// B8: A connection that never answers must not prevent the server from closing
+// A connection that never answers must not prevent the server from closing
 void Test_SilentConnectionShutdown()
 {
 	static std::atomic_bool sbShutdownDone(false);
@@ -1670,7 +1670,7 @@ void Test_SilentConnectionShutdown()
 	CHECK(WaitUntil([](){ return sbShutdownDone.load(); }, 3000));
 }
 
-// B9: Saved port must still be there after a restart
+// Saved port must still be there after a restart
 void Test_ConfigPort()
 {
 	FolderStartup();
@@ -1685,7 +1685,7 @@ void Test_ConfigPort()
 	CHECK(Config::Server::sPort == 9123);
 }
 
-// B10: Colors of a new client must not be converted because of the previous client
+// Colors of a new client must not be converted because of the previous client
 void Test_SlotReuseColor()
 {
 	FakeClient clientBGRA, client;
@@ -1702,7 +1702,7 @@ void Test_SlotReuseColor()
 	ServerShutdown();
 }
 
-// B10: Inputs and frame of the previous client must not go to the new one
+// Inputs and frame of the previous client must not go to the new one
 void Test_SlotReuseState()
 {
 	FakeClient clientPrev, client;
@@ -1726,7 +1726,7 @@ void Test_SlotReuseState()
 	ServerShutdown();
 }
 
-// S7: Renaming a client must keep the same window, or it gets undocked
+// Renaming a client must keep the same window, or it gets undocked
 void Test_RenameKeepsWindow()
 {
 	FakeClient client;
@@ -1741,7 +1741,7 @@ void Test_RenameKeepsWindow()
 	ServerShutdown();
 }
 
-// S8: Previous port must be closed after changing it
+// Previous port must be closed after changing it
 void Test_PortChange()
 {
 	FakeClient client;
@@ -1758,7 +1758,7 @@ void Test_PortChange()
 	ServerShutdown();
 }
 
-// S9: Text too long for 1 input command must be sent intact by the next ones
+// Text too long for 1 input command must be sent intact by the next ones
 void Test_InputLongText()
 {
 	FolderStartup();
@@ -1789,7 +1789,7 @@ void Test_InputLongText()
 	ServerShutdown();
 }
 
-// S10: Address displayed for a client must be its own, not the one of the server
+// Address displayed for a client must be its own, not the one of the server
 void Test_ClientAddress()
 {
 	FakeClient client;
@@ -1800,7 +1800,7 @@ void Test_ClientAddress()
 	ServerShutdown();
 }
 
-// S11: Server settings must go to the second file when the first one is read only
+// Server settings must go to the second file when the first one is read only
 void Test_ConfigReadOnly()
 {
 	FolderStartup();
@@ -1813,7 +1813,7 @@ void Test_ConfigReadOnly()
 	CHECK(FileRead("netImgui_2.cfg").find("ServerPort") != std::string::npos);
 }
 
-// S12: Background picture without alpha channel
+// Background picture without alpha channel
 void Test_BackgroundNoAlpha()
 {
 	constexpr uint32_t kSize		= 8;
@@ -1849,60 +1849,60 @@ void Test_BackgroundNoAlpha()
 //=================================================================================================
 const Test kTests[] =
 {
-	{"Connect",						Test_Connect,						"",		kExit_Success},
-	{"Reconnect",					Test_Reconnect,						"",		kExit_Success},
-	{"WrongVersion",				Test_WrongVersion,					"",		kExit_Success},
-	{"Frame",						Test_Frame,							"",		kExit_Success},
-	{"Compression",					Test_Compression,					"",		kExit_Success},
-	{"Texture",						Test_Texture,						"",		kExit_Success},
-	{"ColorFormat",					Test_ColorFormat,					"",		kExit_Success},
-	{"ConfigClients",				Test_ConfigClients,					"",		kExit_Success},
-	{"InputMouse",					Test_InputMouse,					"",		kExit_Success},
-	{"InputKeys",					Test_InputKeys,						"",		kExit_Success},
-	{"InputText",					Test_InputText,						"",		kExit_Success},
-	{"Clipboard",					Test_Clipboard,						"",		kExit_Success},
-	{"Background",					Test_Background,					"",		kExit_Success},
-	{"BackgroundNewTexture",		Test_BackgroundNewTexture,			"S14",	kExit_Check},
-	{"SlotReuseClipboard",			Test_SlotReuseClipboard,			"B10",	kExit_Check},
-	{"ConnectOut",					Test_ConnectOut,					"",		kExit_Success},
-	{"ConnectOutAuto",				Test_ConnectOutAuto,				"",		kExit_Success},
-	{"ConnectOutRefused",			Test_ConnectOutRefused,				"",		kExit_Success},
-	{"MultipleClients",				Test_MultipleClients,				"",		kExit_Success},
-	{"MultipleClientsInput",		Test_MultipleClientsInput,			"",		kExit_Success},
-	{"ServerFull",					Test_ServerFull,					"",		kExit_Success},
-	{"ConnectSelection",			Test_ConnectSelection,				"",		kExit_Success},
-	{"WindowClose",					Test_WindowClose,					"",		kExit_Success},
-	{"WindowPlacement",				Test_WindowPlacement,				"",		kExit_Success},
-	{"MenuSettings",				Test_MenuSettings,					"",		kExit_Success},
-	{"MenuClients",					Test_MenuClients,					"",		kExit_Success},
-	{"InvalidCommand",				Test_InvalidCommand,				"",		kExit_Success},
-	{"InvalidHandshake",			Test_InvalidHandshake,				"",		kExit_Success},
-	{"InvalidHandshakeSize",		Test_InvalidHandshakeSize,			"S13",	kExit_Check},
-	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"S13",	kExit_Check},
-	{"InvalidSizeBig",				Test_InvalidSizeBig,				"S13",	kExit_Check},
-	{"InvalidTexture",				Test_InvalidTexture,				"S13",	kExit_Check},
-	{"InvalidClipboard",			Test_InvalidClipboard,				"S13",	kExit_Check},
+	{"Connect",						Test_Connect,						"",													kExit_Success},
+	{"Reconnect",					Test_Reconnect,						"",													kExit_Success},
+	{"WrongVersion",				Test_WrongVersion,					"",													kExit_Success},
+	{"Frame",						Test_Frame,							"",													kExit_Success},
+	{"Compression",					Test_Compression,					"",													kExit_Success},
+	{"Texture",						Test_Texture,						"",													kExit_Success},
+	{"ColorFormat",					Test_ColorFormat,					"",													kExit_Success},
+	{"ConfigClients",				Test_ConfigClients,					"",													kExit_Success},
+	{"InputMouse",					Test_InputMouse,					"",													kExit_Success},
+	{"InputKeys",					Test_InputKeys,						"",													kExit_Success},
+	{"InputText",					Test_InputText,						"",													kExit_Success},
+	{"Clipboard",					Test_Clipboard,						"",													kExit_Success},
+	{"Background",					Test_Background,					"",													kExit_Success},
+	{"BackgroundNewTexture",		Test_BackgroundNewTexture,			"Background not using a texture just received",		kExit_Check},
+	{"SlotReuseClipboard",			Test_SlotReuseClipboard,			"Clipboard not sent when reusing a client entry",	kExit_Check},
+	{"ConnectOut",					Test_ConnectOut,					"",													kExit_Success},
+	{"ConnectOutAuto",				Test_ConnectOutAuto,				"",													kExit_Success},
+	{"ConnectOutRefused",			Test_ConnectOutRefused,				"",													kExit_Success},
+	{"MultipleClients",				Test_MultipleClients,				"",													kExit_Success},
+	{"MultipleClientsInput",		Test_MultipleClientsInput,			"",													kExit_Success},
+	{"ServerFull",					Test_ServerFull,					"",													kExit_Success},
+	{"ConnectSelection",			Test_ConnectSelection,				"",													kExit_Success},
+	{"WindowClose",					Test_WindowClose,					"",													kExit_Success},
+	{"WindowPlacement",				Test_WindowPlacement,				"",													kExit_Success},
+	{"MenuSettings",				Test_MenuSettings,					"",													kExit_Success},
+	{"MenuClients",					Test_MenuClients,					"",													kExit_Success},
+	{"InvalidCommand",				Test_InvalidCommand,				"",													kExit_Success},
+	{"InvalidHandshake",			Test_InvalidHandshake,				"",													kExit_Success},
+	{"InvalidHandshakeSize",		Test_InvalidHandshakeSize,			"Handshake written past the end of the variable",	kExit_Check},
+	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Check},
+	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Check},
+	{"InvalidTexture",				Test_InvalidTexture,				"Texture with missing pixels accepted",				kExit_Check},
+	{"InvalidClipboard",			Test_InvalidClipboard,				"Text outside of the command accepted",				kExit_Check},
 #if defined(_DEBUG)
-	{"InvalidFrame",				Test_InvalidFrame,					"S13",	kExit_Assert},
+	{"InvalidFrame",				Test_InvalidFrame,					"Frame bigger than it claims accepted",				kExit_Assert},
 #else
-	{"InvalidFrame",				Test_InvalidFrame,					"S13",	kExit_Crash},	// Asserts of the server code are disabled
+	{"InvalidFrame",				Test_InvalidFrame,					"Frame bigger than it claims accepted",				kExit_Crash},	// Asserts of the server code are disabled
 #endif
-	{"EndToEndDisplay",				Test_EndToEndDisplay,				"",		kExit_Success},
-	{"EndToEndInput",				Test_EndToEndInput,					"",		kExit_Success},
-	{"EndToEndClipboard",			Test_EndToEndClipboard,				"",		kExit_Success},
-	{"EndToEndBackground",			Test_EndToEndBackground,			"",		kExit_Success},
-	{"EndToEndConnectOut",			Test_EndToEndConnectOut,			"",		kExit_Success},
-	{"SilentConnection",			Test_SilentConnection,				"B8",	kExit_Check},
-	{"SilentConnectionShutdown",	Test_SilentConnectionShutdown,		"B8",	kExit_Check},
-	{"ConfigPort",					Test_ConfigPort,					"B9",	kExit_Check},
-	{"SlotReuseColor",				Test_SlotReuseColor,				"B10",	kExit_Check},
-	{"SlotReuseState",				Test_SlotReuseState,				"B10",	kExit_Check},
-	{"RenameKeepsWindow",			Test_RenameKeepsWindow,				"S7",	kExit_Check},
-	{"PortChange",					Test_PortChange,					"S8",	kExit_Check},
-	{"InputLongText",				Test_InputLongText,					"S9",	kExit_Check},
-	{"ClientAddress",				Test_ClientAddress,					"S10",	kExit_Check},
-	{"ConfigReadOnly",				Test_ConfigReadOnly,				"S11",	kExit_Check},
-	{"BackgroundNoAlpha",			Test_BackgroundNoAlpha,				"S12",	kExit_Check},
+	{"EndToEndDisplay",				Test_EndToEndDisplay,				"",													kExit_Success},
+	{"EndToEndInput",				Test_EndToEndInput,					"",													kExit_Success},
+	{"EndToEndClipboard",			Test_EndToEndClipboard,				"",													kExit_Success},
+	{"EndToEndBackground",			Test_EndToEndBackground,			"",													kExit_Success},
+	{"EndToEndConnectOut",			Test_EndToEndConnectOut,			"",													kExit_Success},
+	{"SilentConnection",			Test_SilentConnection,				"Silent connection blocks the other ones",			kExit_Check},
+	{"SilentConnectionShutdown",	Test_SilentConnectionShutdown,		"Silent connection blocks the shutdown",			kExit_Check},
+	{"ConfigPort",					Test_ConfigPort,					"Saved port lost after a restart",					kExit_Check},
+	{"SlotReuseColor",				Test_SlotReuseColor,				"Color conversion kept from previous client",		kExit_Check},
+	{"SlotReuseState",				Test_SlotReuseState,				"Inputs and frame kept from previous client",		kExit_Check},
+	{"RenameKeepsWindow",			Test_RenameKeepsWindow,				"Renamed client gets a new window",					kExit_Check},
+	{"PortChange",					Test_PortChange,					"Previous port still open after changing it",		kExit_Check},
+	{"InputLongText",				Test_InputLongText,					"Long text not sent intact",						kExit_Check},
+	{"ClientAddress",				Test_ClientAddress,					"Client displayed with the server address",			kExit_Check},
+	{"ConfigReadOnly",				Test_ConfigReadOnly,				"Server settings missing from second file",			kExit_Check},
+	{"BackgroundNoAlpha",			Test_BackgroundNoAlpha,				"Picture without alpha channel loaded wrong",		kExit_Check},
 };
 
 } // namespace NetImguiTest

@@ -541,6 +541,41 @@ void Test_ConnectFromAppTakeover()
 	ClientShutdown();
 }
 
+// Connection replaced between 2 frames, without the program ever drawing while disconnected.
+// The new server knows nothing of the textures sent to the previous one, and must receive them all
+void ConnectionReplaced(bool bForced)
+{
+	constexpr uint64_t kTexUser(1001);
+	FakeServer server1, server2;
+	ClientStartup();
+	const uint32_t port = GetFreePort();
+	NetImgui::ConnectFromApp("TestClient", port);
+	ConnectToClient(server1, port);
+	SendTexture(kTexUser, 0x11);
+	REQUIRE(WaitUntil([&](){ ExchangeFrame(server1, "Textures"); return server1.FindTexture(kTexUser) != nullptr; }));
+	const size_t managedCount = static_cast<size_t>(NetImgui::gpClientInfo->mTexturesManagedList.Size);
+	REQUIRE(managedCount > 0 && server1.mTextures.size() > managedCount);
+
+	if( bForced ){
+		server2.mVersion.mFlags = static_cast<uint8_t>(Internal::CmdVersion::eFlags::ConnectForce);
+	}
+	else{
+		server1.CloseClient();
+		REQUIRE(WaitUntil([](){ return !NetImgui::IsConnected(); }));
+	}
+	ConnectToClient(server2, port);
+	for(int i(0); i<5; ++i){
+		ExchangeFrame(server2, "Textures");
+	}
+	const bool bUserReceived	= server2.FindTexture(kTexUser) != nullptr;
+	const size_t otherReceived	= server2.mTextures.size() - (bUserReceived ? 1 : 0);
+	printf("         User texture received: %i, Dear ImGui textures received: %i of %i\n", bUserReceived, static_cast<int>(otherReceived), static_cast<int>(managedCount));
+	CHECK(bUserReceived);
+	CHECK(otherReceived >= managedCount);
+	ClientShutdown();
+}
+void Test_TextureTakeover()			{ ConnectionReplaced(true); }
+void Test_TextureQuickReconnect()	{ ConnectionReplaced(false); }
 //=================================================================================================
 // TESTS : Invalid data
 //=================================================================================================
@@ -593,7 +628,7 @@ void Test_InvalidHandshake()
 	ClientShutdown();
 }
 
-// S13: Invalid commands must be ignored, or end the connection.
+// Invalid commands must be ignored, or end the connection.
 // Checked before drawing a frame, since the result of using the command would be unpredictable
 void InvalidSize(uint32_t claimedSize)
 {
@@ -618,7 +653,7 @@ void Test_InvalidSizeSmall()	{ InvalidSize(sizeof(Internal::CmdHeader)); }
 // Client would allocate this amount of memory (more than any reasonable clipboard), and wait for this much data
 void Test_InvalidSizeBig()		{ InvalidSize(256*1024*1024); }
 
-// S13: More characters than there's room for in the command, reading past the end of the list
+// More characters than there's room for in the command, reading past the end of the list
 void Test_InvalidKeyCount()
 {
 	constexpr size_t kCharCount = sizeof(Internal::CmdInput::mKeyChars) / sizeof(uint16_t);
@@ -642,10 +677,10 @@ void Test_InvalidKeyCount()
 }
 
 //=================================================================================================
-// TESTS : Work list bugs
+// TESTS : Specific bugs
 //=================================================================================================
 
-// B1: Compression off then on, with values changing then changing back
+// Compression off then on, with values changing then changing back
 void Test_CompressionToggle()
 {
 	FakeServer server;
@@ -683,7 +718,7 @@ void Test_CompressionToggle()
 	ClientShutdown();
 }
 
-// B2: Replaced textures must be released, connected or not
+// Replaced textures must be released, connected or not
 void Test_TextureReplaceLeak(bool bConnected)
 {
 	FakeServer server;
@@ -715,7 +750,7 @@ void Test_TextureReplaceLeak(bool bConnected)
 void Test_TextureReplaceConnected()		{ Test_TextureReplaceLeak(true); }
 void Test_TextureReplaceDisconnected()	{ Test_TextureReplaceLeak(false); }
 
-// B2: Nothing should remain of a destroyed texture, connected or not
+// Nothing should remain of a destroyed texture, connected or not
 void Test_TextureDestroyLeak(bool bConnected)
 {
 	FakeServer server;
@@ -744,7 +779,50 @@ void Test_TextureDestroyLeak(bool bConnected)
 void Test_TextureDestroyConnected()		{ Test_TextureDestroyLeak(true); }
 void Test_TextureDestroyDisconnected()	{ Test_TextureDestroyLeak(false); }
 
-// B3: Small packets must be sent right away
+// Connection lost with textures still waiting to be sent, then replaced or destroyed before connecting again
+void Test_TexturePendingDisconnect()
+{
+	constexpr uint64_t kTexCount(8);
+	constexpr uint16_t kTexSize(1024);
+	const std::vector<uint8_t> pixels(kTexSize*kTexSize*4, 0x11);
+	FakeServer server;
+	ClientStartup();
+	REQUIRE(server.Listen());
+	for(int i(0); i<5; ++i)
+	{
+		// Server isn't reading, so these can't all be sent
+		Connect(server);
+		for(uint64_t j(0); j<kTexCount; ++j){
+			NetImgui::SendDataTexture(static_cast<ImTextureID>(1001+j), const_cast<uint8_t*>(pixels.data()), kTexSize, kTexSize, NetImgui::eTexFormat::kTexFmtRGBA8);
+		}
+		REQUIRE(NetImgui::gpClientInfo->mTextureServerPending.load() != nullptr);
+		NetImgui::Disconnect();
+		CHECK(NetImgui::gpClientInfo->mTextureServerPending.load() == nullptr);
+
+		// Replaced and destroyed without drawing any frame, old commands must be released right away
+		SendTexture(1001, 0x22);
+		for(uint64_t j(1); j<kTexCount; ++j){
+			DestroyTexture(1001+j);
+		}
+		CHECK(GetTrackedTextureCount() == 1);
+
+		// Only the remaining texture is sent to the next server
+		server.mTextures.clear();
+		Connect(server);
+		ExchangeFrame(server, "Textures");
+		REQUIRE(WaitUntil([&](){ server.Update(); return server.FindTexture(1001) != nullptr; }));
+		CHECK(server.FindTexture(1001)->mPixels == std::vector<uint8_t>(8*8*4, 0x22));
+		for(uint64_t j(1); j<kTexCount; ++j){
+			CHECK(server.FindTexture(1001+j) == nullptr);
+		}
+		NetImgui::Disconnect();
+		DestroyTexture(1001);
+		CHECK(GetTrackedTextureCount() == 0);
+	}
+	ClientShutdown();
+}
+
+// Small packets must be sent right away
 void Test_TcpNoDelay()
 {
 	FakeServer server;
@@ -763,7 +841,7 @@ void Test_TcpNoDelay()
 	ClientShutdown();
 }
 
-// B4: Skipped frames must not replace the local settings with the server ones
+// Skipped frames must not replace the local settings with the server ones
 void Test_FrameSkipSettings()
 {
 	FakeServer server;
@@ -787,7 +865,7 @@ void Test_FrameSkipSettings()
 	ClientShutdown();
 }
 
-// B5: Return true once a connection attempt has started
+// 'ConnectToApp' must return true once a connection attempt has started
 void Test_ConnectReturnValue()
 {
 	FakeServer server;
@@ -800,7 +878,7 @@ void Test_ConnectReturnValue()
 	ClientShutdown();
 }
 
-// B5: Shutdown must wait on the communication thread, even when it hasn't really started yet
+// Shutdown must wait on the communication thread, even when it hasn't really started yet
 static std::atomic_bool sbShutdownDone(false);
 static std::atomic_bool sbThreadLate(false);
 static std::atomic_bool sbThreadDone(false);
@@ -832,7 +910,7 @@ void Test_ConnectThenShutdown()
 	CHECK(!sbThreadLate);
 }
 
-// B6: Disconnecting must not wait on a server that never answers
+// Disconnecting must not wait on a server that never answers
 void Test_DisconnectSilentServer()
 {
 	FakeServer server;
@@ -849,7 +927,7 @@ void Test_DisconnectSilentServer()
 	ClientShutdown();
 }
 
-// B7: Draw list without any vertices or indices
+// Draw list without any vertices or indices
 void Test_CallbackOnlyDrawList()
 {
 	FakeServer server;
@@ -878,39 +956,42 @@ void Test_CallbackOnlyDrawList()
 //=================================================================================================
 const Test kTests[] =
 {
-	{"Connect",						Test_Connect,						"",		kExit_Success},
-	{"Reconnect",					Test_Reconnect,						"",		kExit_Success},
-	{"Frame",						Test_Frame,							"",		kExit_Success},
-	{"Texture",						Test_Texture,						"",		kExit_Success},
-	{"InputMouse",					Test_InputMouse,					"",		kExit_Success},
-	{"InputKeys",					Test_InputKeys,						"",		kExit_Success},
-	{"InputKeyOem102",				Test_InputKeyOem102,				"S5",	kExit_Check},
-	{"InputText",					Test_InputText,						"",		kExit_Success},
-	{"InputCallbacks",				Test_InputCallbacks,				"",		kExit_Success},
-	{"Clipboard",					Test_Clipboard,						"",		kExit_Success},
-	{"Background",					Test_Background,					"",		kExit_Success},
-	{"ConnectFromApp",				Test_ConnectFromApp,				"",		kExit_Success},
-	{"ConnectFromAppTakeover",		Test_ConnectFromAppTakeover,		"",		kExit_Success},
-	{"InvalidCommand",				Test_InvalidCommand,				"",		kExit_Success},
-	{"InvalidHandshake",			Test_InvalidHandshake,				"",		kExit_Success},
-	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"S13",	kExit_Check},
-	{"InvalidSizeBig",				Test_InvalidSizeBig,				"S13",	kExit_Check},
-	{"InvalidKeyCount",				Test_InvalidKeyCount,				"S13",	kExit_Check},
-	{"CompressionToggle",			Test_CompressionToggle,				"B1",	kExit_Success},
-	{"TextureReplaceConnected",		Test_TextureReplaceConnected,		"B2",	kExit_Success},
-	{"TextureReplaceDisconnected",	Test_TextureReplaceDisconnected,	"B2",	kExit_Check},
-	{"TextureDestroyConnected",		Test_TextureDestroyConnected,		"B2",	kExit_Check},
-	{"TextureDestroyDisconnected",	Test_TextureDestroyDisconnected,	"B2",	kExit_Check},
+	{"Connect",						Test_Connect,						"",													kExit_Success},
+	{"Reconnect",					Test_Reconnect,						"",													kExit_Success},
+	{"Frame",						Test_Frame,							"",													kExit_Success},
+	{"Texture",						Test_Texture,						"",													kExit_Success},
+	{"InputMouse",					Test_InputMouse,					"",													kExit_Success},
+	{"InputKeys",					Test_InputKeys,						"",													kExit_Success},
+	{"InputKeyOem102",				Test_InputKeyOem102,				"Oem102 key not received",							kExit_Check},
+	{"InputText",					Test_InputText,						"",													kExit_Success},
+	{"InputCallbacks",				Test_InputCallbacks,				"",													kExit_Success},
+	{"Clipboard",					Test_Clipboard,						"",													kExit_Success},
+	{"Background",					Test_Background,					"",													kExit_Success},
+	{"ConnectFromApp",				Test_ConnectFromApp,				"",													kExit_Success},
+	{"ConnectFromAppTakeover",		Test_ConnectFromAppTakeover,		"",													kExit_Success},
+	{"TextureTakeover",				Test_TextureTakeover,				"Textures not sent again to a new server",			kExit_Success},
+	{"TextureQuickReconnect",		Test_TextureQuickReconnect,			"Textures not sent again to a new server",			kExit_Success},
+	{"InvalidCommand",				Test_InvalidCommand,				"",													kExit_Success},
+	{"InvalidHandshake",			Test_InvalidHandshake,				"",													kExit_Success},
+	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Check},
+	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Check},
+	{"InvalidKeyCount",				Test_InvalidKeyCount,				"Characters read past the end of the list",			kExit_Check},
+	{"CompressionToggle",			Test_CompressionToggle,				"Corrupted display after toggling compression",		kExit_Success},
+	{"TextureReplaceConnected",		Test_TextureReplaceConnected,		"Replaced textures never released",					kExit_Success},
+	{"TextureReplaceDisconnected",	Test_TextureReplaceDisconnected,	"Replaced textures never released",					kExit_Success},
+	{"TextureDestroyConnected",		Test_TextureDestroyConnected,		"Destroyed textures never released",				kExit_Success},
+	{"TextureDestroyDisconnected",	Test_TextureDestroyDisconnected,	"Destroyed textures never released",				kExit_Success},
+	{"TexturePendingDisconnect",	Test_TexturePendingDisconnect,		"Unsent textures never released",					kExit_Success},
 #if NETIMGUI_WINSOCKET_ENABLED
-	{"TcpNoDelay",					Test_TcpNoDelay,					"B3",	kExit_Check},
+	{"TcpNoDelay",					Test_TcpNoDelay,					"Small packets are delayed",						kExit_Check},
 #else
-	{"TcpNoDelay",					Test_TcpNoDelay,					"B3",	kExit_Success},
+	{"TcpNoDelay",					Test_TcpNoDelay,					"Small packets are delayed",						kExit_Success},
 #endif
-	{"FrameSkipSettings",			Test_FrameSkipSettings,				"B4",	kExit_Check},
-	{"ConnectReturnValue",			Test_ConnectReturnValue,			"B5",	kExit_Check},
-	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"B5",	kExit_Check},
-	{"DisconnectSilentServer",		Test_DisconnectSilentServer,		"B6",	kExit_Check},
-	{"CallbackOnlyDrawList",		Test_CallbackOnlyDrawList,			"B7",	kExit_Assert},
+	{"FrameSkipSettings",			Test_FrameSkipSettings,				"Skipped frame overwrites local settings",			kExit_Check},
+	{"ConnectReturnValue",			Test_ConnectReturnValue,			"Successful connection attempt returns false",		kExit_Check},
+	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown ignores a thread still starting",			kExit_Check},
+	{"DisconnectSilentServer",		Test_DisconnectSilentServer,		"Disconnect waits on a silent server",				kExit_Check},
+	{"CallbackOnlyDrawList",		Test_CallbackOnlyDrawList,			"Assert on a draw list without vertices",			kExit_Assert},
 };
 
 } // namespace NetImguiTest

@@ -203,6 +203,12 @@ bool NewFrame(bool bSupportFrameSkip)
 	{
 		ImGui::SetCurrentContext(client.mpContext);
 
+		// Connection was replaced by a new one since last frame, without us ever seeing the disconnect.
+		// Start over, since the new server hasn't received any of our textures
+		if( client.IsContextOverriden() && client.mContextOverrideEpoch != client.mConnectionEpochActive ){
+			client.ContextRestore();
+		}
+
 		// Save current context settings and override settings to fit our netImgui usage
 		if (!client.IsContextOverriden() ){
 			client.ContextOverride();
