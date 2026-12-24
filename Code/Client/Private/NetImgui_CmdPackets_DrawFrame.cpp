@@ -12,7 +12,10 @@ inline void SetAndIncreaseDataPointer(OffsetPointer<TType>& dataPointer, uint32_
 {
 	dataPointer.SetComDataPtr(pDataOutput);
 	const size_t dataCount		= DivUp<size_t>(dataSize, ComDataSize);
-	pDataOutput[dataCount-1]	= 0;
+	// Zero the padding bytes. Nothing to pad on empty data, would overwrite the previous one
+	if( dataCount > 0 ){
+		pDataOutput[dataCount-1]	= 0;
+	}
 	pDataOutput					+= dataCount;
 }
 
@@ -44,7 +47,8 @@ inline void ImGui_ExtractIndices(const ImDrawList& cmdList, ImguiDrawGroup& draw
 	SetAndIncreaseDataPointer(drawGroupOut.mpIndices, sizeNeeded, pDataOutput);
 
 	// No conversion needed, straight copy
-	if( drawGroupOut.mBytePerIndex == sizeof(ImDrawIdx) )
+	// Note: a draw list holding only a callback has no indices, 'front()' would assert
+	if( drawGroupOut.mBytePerIndex == sizeof(ImDrawIdx) && sizeNeeded > 0 )
 	{
 		memcpy(drawGroupOut.mpIndices.Get(), &cmdList.IdxBuffer.front(), sizeNeeded);
 	}

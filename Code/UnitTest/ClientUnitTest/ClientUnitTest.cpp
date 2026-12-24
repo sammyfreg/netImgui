@@ -967,7 +967,7 @@ const Test kTests[] =
 	{"ConnectReturnValue",			Test_ConnectReturnValue,			"Successful connection attempt returns false",		kExit_Success},
 	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown ignores a thread still starting",			kExit_Success},
 	{"DisconnectSilentServer",		Test_DisconnectSilentServer,		"Disconnect waits on a silent server",				kExit_Success},
-	{"CallbackOnlyDrawList",		Test_CallbackOnlyDrawList,			"Assert on a draw list without vertices",			kExit_Assert},
+	{"CallbackOnlyDrawList",		Test_CallbackOnlyDrawList,			"Assert on a draw list without vertices",			kExit_Success},
 };
 
 } // namespace NetImguiTest
