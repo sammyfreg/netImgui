@@ -37,6 +37,17 @@ static bool WaitForClientInactive(Client::ClientInfo& client)
 }
 
 //=================================================================================================
+// Put back the local settings that 'NewFrame' replaced with the server ones
+//=================================================================================================
+static void RestoreFrameSettings(const Client::ClientInfo& client)
+{
+#if NETIMGUI_IMGUI_TEXTURES_ENABLED
+	ImGui::GetStyle().FontScaleDpi	= client.mFontSavedScaling;
+#endif
+	ImGui::GetIO().DisplaySize		= client.mSavedDisplaySize;
+}
+
+//=================================================================================================
 void DefaultStartCommunicationThread(void ComFunctPtr(void*), void* pClient)
 //=================================================================================================
 {
@@ -260,6 +271,9 @@ bool NewFrame(bool bSupportFrameSkip)
 		// NetImgui isn't waiting for a new frame, try to skip drawing when caller supports it
 		if( !client.mbValidDrawFrame && bSupportFrameSkip )
 		{
+			// No 'EndFrame' will follow, restore the local settings now. Otherwise the next frame
+			// saves the server ones as local settings
+			RestoreFrameSettings(client);
 			return false;
 		}
 	}
@@ -341,11 +355,9 @@ void EndFrame(void)
 				imDrawData->CmdListsCount = 0;
 			#endif
 			}
-			ImGui::GetStyle().FontScaleDpi	= client.mFontSavedScaling;
 		#endif
-			// Restore display size, so we never lose original setting
-			// that may get updated after initial connection
-			ImGui::GetIO().DisplaySize		= client.mSavedDisplaySize;
+			// Never lose the original settings, they may get updated after initial connection
+			RestoreFrameSettings(client);
 		}
 	}
 
