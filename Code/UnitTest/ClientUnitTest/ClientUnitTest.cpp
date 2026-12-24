@@ -964,8 +964,8 @@ const Test kTests[] =
 	{"TextureDestroyDisconnected",	Test_TextureDestroyDisconnected,	"Destroyed textures never released",				kExit_Success},
 	{"TexturePendingDisconnect",	Test_TexturePendingDisconnect,		"Unsent textures never released",					kExit_Success},
 	{"FrameSkipSettings",			Test_FrameSkipSettings,				"Skipped frame overwrites local settings",			kExit_Success},
-	{"ConnectReturnValue",			Test_ConnectReturnValue,			"Successful connection attempt returns false",		kExit_Check},
-	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown ignores a thread still starting",			kExit_Check},
+	{"ConnectReturnValue",			Test_ConnectReturnValue,			"Successful connection attempt returns false",		kExit_Success},
+	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown ignores a thread still starting",			kExit_Success},
 	{"DisconnectSilentServer",		Test_DisconnectSilentServer,		"Disconnect waits on a silent server",				kExit_Check},
 	{"CallbackOnlyDrawList",		Test_CallbackOnlyDrawList,			"Assert on a draw list without vertices",			kExit_Assert},
 };

@@ -89,14 +89,19 @@ bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serve
 #else
 	client.mOldFontCreationFunction	= FontCreateFunction;
 #endif
-	if (client.mpSocketPending.load() != nullptr)
+	const bool bStarted				= client.mpSocketPending.load() != nullptr;
+	if (bStarted)
 	{
 		client.ContextInitialize();
 		threadFunction = threadFunction == nullptr ? DefaultStartCommunicationThread : threadFunction;
+		// Set before launching the thread, so a 'Disconnect' or 'Shutdown' issued before it runs
+		// still terminates this attempt and waits for it
+		client.ConnectionStart();
+		client.mbClientThreadActive	= true;
 		threadFunction(Client::CommunicationsConnect, &client);
 	}
 
-	return client.IsActive();
+	return bStarted;
 }
 
 //=================================================================================================
@@ -124,13 +129,18 @@ bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr 
 	client.mOldFontCreationFunction	= FontCreateFunction;
 #endif
 	client.mThreadFunction			= (threadFunction == nullptr) ? DefaultStartCommunicationThread : threadFunction;
-	if (client.mpSocketPending.load() != nullptr)
+	const bool bStarted				= client.mpSocketPending.load() != nullptr;
+	if (bStarted)
 	{
 		client.ContextInitialize();
+		// Set before launching the thread, so a 'Disconnect' or 'Shutdown' issued before it runs
+		// still terminates it and waits for it
+		client.mbDisconnectListen	= false;
+		client.mbListenThreadActive	= true;
 		client.mThreadFunction(Client::CommunicationsHost, &client);
 	}
 
-	return client.IsActive();
+	return bStarted;
 }
 
 //=================================================================================================

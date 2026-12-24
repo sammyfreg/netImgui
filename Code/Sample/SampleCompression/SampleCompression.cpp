@@ -52,8 +52,8 @@ void CustomCommunicationsClient(void* pClientVoid)
 
 	//=============================================================================================
 	//@SAMPLE_EDIT
-	// 'Communications_Initialize' claims the current connection generation, so the epoch
-	// must be read back after it, to detect a Disconnect() request issued from now on
+	// 'Communications_Initialize' can claim a new connection generation, so the epoch
+	// must be read back after it, to detect a Disconnect() request
 	bool bConnected					= Communications_Initialize(*pClient);
 	const uint32_t connectionEpoch	= pClient->mConnectionEpochActive.load();
 	//=============================================================================================

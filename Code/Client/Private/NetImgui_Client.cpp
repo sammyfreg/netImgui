@@ -400,9 +400,16 @@ bool Communications_Initialize(ClientInfo& client)
 	PendingCom PendingRcv, PendingSend;
 
 	client.mbComInitActive		= true;
-	// Claim the current connection generation instead of clearing a shared disconnect flag,
-	// so a Disconnect() request issued from this point on is never swallowed by this attempt (see 'mConnectionEpoch')
-	uint32_t connectionEpoch = client.ConnectionStart();
+	// Connection generation claimed by the caller with 'ConnectionStart', so a Disconnect() request
+	// issued since then is never swallowed by this attempt (see 'mConnectionEpoch')
+	uint32_t connectionEpoch	= client.mConnectionEpochActive.load();
+
+	// Disconnect requested before this thread started
+	if( client.ConnectionIsTerminated(connectionEpoch) ){
+		Network::Disconnect(client.mpSocketPending.exchange(nullptr));
+		client.mbComInitActive	= false;
+		return false;
+	}
 
 	//---------------------------------------------------------------------------------------------
 	// Handshake confirming connection validity
@@ -555,6 +562,10 @@ void CommunicationsConnect(void* pClientVoid)
 	{
 		Communications_Loop(pClientVoid);
 	}
+	else
+	{
+		pClient->mbClientThreadActive	= false;
+	}
 }
 
 //=================================================================================================
@@ -565,15 +576,19 @@ void CommunicationsHost(void* pClientVoid)
 {
 	ClientInfo* pClient				= reinterpret_cast<ClientInfo*>(pClientVoid);
 	pClient->mbListenThreadActive	= true;
-	pClient->mbDisconnectListen		= false;
 	pClient->mpSocketListen			= pClient->mpSocketPending.exchange(nullptr);
 
 	while( pClient->mpSocketListen.load() != nullptr && !pClient->mbDisconnectListen )
 	{
 		pClient->mpSocketPending = Network::ListenConnect(pClient->mpSocketListen);
-		if( pClient->mpSocketPending.load() != nullptr && Communications_Initialize(*pClient) )
+		if( pClient->mpSocketPending.load() != nullptr )
 		{
-			pClient->mThreadFunction(Client::Communications_Loop, pClient);
+			pClient->ConnectionStart();
+			if( Communications_Initialize(*pClient) )
+			{
+				pClient->mbClientThreadActive	= true;	// Set before launching the thread, so it can be waited on
+				pClient->mThreadFunction(Client::Communications_Loop, pClient);
+			}
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(16));	// Prevents this thread from taking entire core, waiting on server connection requests
 	}
