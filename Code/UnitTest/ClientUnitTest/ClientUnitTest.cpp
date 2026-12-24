@@ -628,6 +628,21 @@ void Test_InvalidHandshake()
 	ClientShutdown();
 }
 
+// Version command bigger than expected. The rest of it would be written past the end of the variable
+void Test_InvalidHandshakeSize()
+{
+	FakeServer server;
+	ClientStartup();
+	REQUIRE(server.Listen());
+	ClientConnect(server);
+	REQUIRE(server.Accept());
+	server.mVersion.mSize += 8;
+	REQUIRE(server.SendData(&server.mVersion, sizeof(server.mVersion))); // Never send the additional data
+	CHECK(WaitUntil([](){ return !NetImgui::IsConnectionPending(); }, 2000));
+	CHECK(!NetImgui::IsConnected());
+	ClientShutdown();
+}
+
 // Invalid commands must be ignored, or end the connection.
 // Checked before drawing a frame, since the result of using the command would be unpredictable
 void InvalidSize(uint32_t claimedSize)
@@ -954,6 +969,7 @@ const Test kTests[] =
 	{"TextureQuickReconnect",		Test_TextureQuickReconnect,			"Textures not sent again to a new server",			kExit_Success},
 	{"InvalidCommand",				Test_InvalidCommand,				"",													kExit_Success},
 	{"InvalidHandshake",			Test_InvalidHandshake,				"",													kExit_Success},
+	{"InvalidHandshakeSize",			Test_InvalidHandshakeSize,			"Handshake written past the end of the variable",	kExit_Success},
 	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Check},
 	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Check},
 	{"InvalidKeyCount",				Test_InvalidKeyCount,				"Characters read past the end of the list",			kExit_Check},

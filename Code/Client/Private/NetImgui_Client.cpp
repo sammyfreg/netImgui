@@ -426,6 +426,9 @@ bool Communications_Initialize(ClientInfo& client)
 		}
 		if( !bHandshakeTimedOut ){
 			Network::DataReceive(client.mpSocketPending, PendingRcv);
+			// Refuse the connection before receiving more, this size from the other side decides
+			// how much is written into 'cmdVersionRcv'
+			PendingRcv.bError |= cmdVersionRcv.mSize != sizeof(cmdVersionRcv);
 		}
 	}
 

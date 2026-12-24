@@ -292,7 +292,17 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 			}
 			if( !gbShutdown && !bHandshakeTimedOut ){
 				::Network::DataReceive(pClientSocket, PendingRcv);
+				// Refuse the connection before receiving more, this size from the other side decides
+				// how much is written into 'cmdVersionRcv'
+				PendingRcv.bError |= cmdVersionRcv.mSize != sizeof(cmdVersionRcv);
 			}
+		}
+
+		// A 'Version' command of another size comes from an incompatible NetImgui version
+		if( cmdVersionRcv.mSize != sizeof(cmdVersionRcv) && cmdVersionRcv.mType == NetImgui::Internal::CmdHeader::eCommands::Version )
+		{
+			NetImguiServer::Config::Client::SetProperty_Status(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::ErrorVer);
+			return false;
 		}
 
 		// Never validate a handshake we gave up waiting on

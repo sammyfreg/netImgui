@@ -1862,7 +1862,7 @@ const Test kTests[] =
 	{"MenuClients",					Test_MenuClients,					"",													kExit_Success},
 	{"InvalidCommand",				Test_InvalidCommand,				"",													kExit_Success},
 	{"InvalidHandshake",			Test_InvalidHandshake,				"",													kExit_Success},
-	{"InvalidHandshakeSize",		Test_InvalidHandshakeSize,			"Handshake written past the end of the variable",	kExit_Check},
+	{"InvalidHandshakeSize",		Test_InvalidHandshakeSize,			"Handshake written past the end of the variable",	kExit_Success},
 	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Check},
 	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Check},
 	{"InvalidTexture",				Test_InvalidTexture,				"Texture with missing pixels accepted",				kExit_Check},
