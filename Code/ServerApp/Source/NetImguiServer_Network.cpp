@@ -345,14 +345,6 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 			NetImgui::Internal::StringCopy(pClient->mInfoImguiVerName,		cmdVersionRcv.mImguiVerName);
 			NetImgui::Internal::StringCopy(pClient->mInfoNetImguiVerName,	cmdVersionRcv.mNetImguiVerName);
 			pClient->SetName(cmdVersionRcv.mClientName);
-
-			NetImguiServer::Config::Client clientConfig;
-			if( NetImguiServer::Config::Client::GetConfigByID(pClient->mClientConfigID, clientConfig) ){
-				NetImgui::Internal::StringFormat(pClient->mWindowID, "%s (%s)##%i", pClient->mInfoName, clientConfig.mClientName, static_cast<int>(pClient->mClientIndex)); // Using ClientIndex as a window unique ID
-			}
-			else{
-				NetImgui::Internal::StringFormat(pClient->mWindowID, "%s##%i", pClient->mInfoName, static_cast<int>(pClient->mClientIndex)); // Using ClientIndex as a window unique ID
-			}
 			pClient->mbFocusOnConnect	= (cmdVersionRcv.mFlags & static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::FocusOnConnect)) != 0;
 			return true;
 		}

@@ -1726,6 +1726,29 @@ void Test_RenameKeepsWindow()
 	ServerShutdown();
 }
 
+// Longest names must not cut off the window index, or a rename gets a new window
+void Test_RenameLongNames()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	REQUIRE(client.Listen());
+	AddClientConfig(client.mPort, false);
+	Config::Client config				= GetClientConfig();
+	const std::string configName		= std::string(sizeof(config.mClientName)-1, 'c');
+	const std::string clientName		= std::string(sizeof(Internal::CmdClientName::mClientName)-1, 'n');
+	Internal::StringCopy(config.mClientName, configName.c_str());
+	Config::Client::SetConfig(config);
+	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
+	REQUIRE(client.AcceptAndHandshake());
+	REQUIRE(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
+	const ImGuiID windowID				= ImHashStr(GetServerClient().mWindowID);
+	REQUIRE(client.SendName(clientName.c_str()));
+	REQUIRE(ServerWaitUntil([&](){ return clientName == GetServerClient().mInfoName; }));
+	CHECK(ImHashStr(GetServerClient().mWindowID) == windowID);
+	ServerShutdown();
+}
+
 // Previous port must be closed after changing it
 void Test_PortChange()
 {
@@ -1881,7 +1904,8 @@ const Test kTests[] =
 	{"SilentConnectionShutdown",	Test_SilentConnectionShutdown,		"Silent connection blocks the shutdown",			kExit_Success},
 	{"SlotReuseColor",				Test_SlotReuseColor,				"Color conversion kept from previous client",		kExit_Success},
 	{"SlotReuseState",				Test_SlotReuseState,				"Inputs and frame kept from previous client",		kExit_Success},
-	{"RenameKeepsWindow",			Test_RenameKeepsWindow,				"Renamed client gets a new window",					kExit_Check},
+	{"RenameKeepsWindow",			Test_RenameKeepsWindow,				"Renamed client gets a new window",					kExit_Success},
+	{"RenameLongNames",				Test_RenameLongNames,				"Long names cut off the window index",				kExit_Success},
 	{"PortChange",					Test_PortChange,					"Previous port still open after changing it",		kExit_Check},
 	{"InputLongText",				Test_InputLongText,					"Long text not sent intact",						kExit_Check},
 	{"ClientAddress",				Test_ClientAddress,					"Client displayed with the server address",			kExit_Check},

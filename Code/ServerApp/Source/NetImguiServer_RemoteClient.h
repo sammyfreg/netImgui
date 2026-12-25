@@ -85,7 +85,7 @@ struct Client
 	uint16_t									mAreaSizeX				= 0;		//!< Available area size available to remote client
 	uint16_t									mAreaSizeY				= 0;		//!< Available area size available to remote client
 	char										mInfoName[128]			= {};
-	char										mWindowID[128+16]		= {};
+	char										mWindowID[64+128+16]	= {};		//!< Holds the client name, the config name and the '###' index, without truncation
 	char										mInfoImguiVerName[16]	= {};
 	char										mInfoNetImguiVerName[16]= {};
 	uint32_t									mInfoImguiVerID			= 0;
