@@ -189,6 +189,13 @@ void DrawClientBackground(RemoteClient::Client& client)
 		client.mBGNeedUpdate |= MainTextures.contains(texData) == false;
 	}
 
+	// Look for the desired texture (and use default if not found)
+	auto texIt						= client.mTextureTable.find(client.mBGSettings.mTextureId);
+	const ServerTexture* pTexture	= texIt == client.mTextureTable.end() ? UI::GetBackgroundTexture() : texIt->second;
+
+	// The BG DrawData keeps pointing to its texture, re-generate it when the client replaced or removed it
+	client.mBGNeedUpdate |= pTexture != client.mpBGTexture;
+
 	// Update the BG DrawData
 	// Note: Maybe we should try rendering it directly in client windows every frame instead, to keep things simpler
 	if (client.mBGNeedUpdate)
@@ -198,13 +205,12 @@ void DrawClientBackground(RemoteClient::Client& client)
 		ImGui::SetNextWindowPos(ImVec2(0,0));
 		ImGui::SetNextWindowSize(ImVec2(client.mAreaSizeX,client.mAreaSizeY));
 		ImGui::Begin("Background", nullptr, ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoBackground|ImGuiWindowFlags_NoSavedSettings);
-		// Look for the desired texture (and use default if not found)
-		auto texIt						= client.mTextureTable.find(client.mBGSettings.mTextureId);
-		const ServerTexture* pTexture	= texIt == client.mTextureTable.end() ? UI::GetBackgroundTexture() : texIt->second;
 		UI::DrawCenteredBackground(pTexture, ImVec4(client.mBGSettings.mTextureTint[0],client.mBGSettings.mTextureTint[1],client.mBGSettings.mTextureTint[2],client.mBGSettings.mTextureTint[3]));
 		ImGui::End();
 		ImGui::Render();
-		client.mBGNeedUpdate = false;
+		// Texture just received are not ready to be drawn yet, try again next frame
+		client.mBGNeedUpdate	= pTexture && !pTexture->IsValid();
+		client.mpBGTexture		= pTexture;
 	}
 }
 

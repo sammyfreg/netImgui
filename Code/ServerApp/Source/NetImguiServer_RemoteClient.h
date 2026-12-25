@@ -137,6 +137,7 @@ struct Client
 	ImGuiMouseCursor							mMouseCursor			= ImGuiMouseCursor_None;	// Last mosue cursor remote client requested
 	ImGuiContext*								mpBGContext				= nullptr;					// Special Imgui Context used to render the background (only updated when needed)
 	bool										mBGNeedUpdate			= true;						// Let engine know that we should regenerate the background draw commands
+	const NetImguiServer::App::ServerTexture*	mpBGTexture				= nullptr;					// Texture used by the background draw commands
 	NetImgui::Internal::Network::SocketInfo*	mpSocket				= nullptr;					//!< Socket used for communications
 	NetImgui::Internal::CmdBackground			mBGSettings;										//!< Settings for client background drawing settings
 	NetImgui::Internal::CmdPendingRead			mCmdPendingRead;									//!< Used to get info on the next incoming command from Client

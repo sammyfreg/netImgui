@@ -1014,7 +1014,7 @@ ImVec4 DrawImguiContent()
 bool Startup()
 {
 	int Width(0), Height(0), Channel(0);
-	stbi_uc* pBGPixels = stbi_load("Background.png", &Width, &Height, &Channel, 0);
+	stbi_uc* pBGPixels = stbi_load("Background.png", &Width, &Height, &Channel, 4); // Always 4 channels, since uploaded as RGBA8
 	if( pBGPixels )
 	{
 		// @Sammyfreg TODO : Support multiple format for Background

@@ -709,6 +709,29 @@ void Test_BackgroundNewTexture()
 	ServerShutdown();
 }
 
+// Texture used by the background, created again with the same id
+void Test_BackgroundReplacedTexture()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	REQUIRE(client.SendFrame(kColorA));
+	REQUIRE(client.SendTexture(kBackgroundTexID, Internal::CmdTexture::eType::Create, kColorB, 8));
+	REQUIRE(client.SendBackground(kBackgroundColor, kBackgroundTint, kBackgroundTexID));
+	REQUIRE(ServerWaitUntil(IsBackgroundTextureDrawn));
+
+	const App::ServerTexture* pPrevious = GetServerClient().mTextureTable.find(kBackgroundTexID)->second;
+	REQUIRE(client.SendTexture(kBackgroundTexID, Internal::CmdTexture::eType::Create, kColorA, 16));
+	REQUIRE(ServerWaitUntil([&]()
+	{
+		auto texIt = GetServerClient().mTextureTable.find(kBackgroundTexID);
+		return texIt != GetServerClient().mTextureTable.end() && texIt->second != pPrevious;
+	}));
+	CHECK(ServerWaitUntil(IsBackgroundTextureDrawn, 2000));
+	ServerShutdown();
+}
+
 //=================================================================================================
 // TESTS : Server connecting to the client
 //=================================================================================================
@@ -1859,7 +1882,7 @@ const Test kTests[] =
 	{"InputText",					Test_InputText,						"",													kExit_Success},
 	{"Clipboard",					Test_Clipboard,						"",													kExit_Success},
 	{"Background",					Test_Background,					"",													kExit_Success},
-	{"BackgroundNewTexture",		Test_BackgroundNewTexture,			"Background not using a texture just received",		kExit_Check},
+	{"BackgroundNewTexture",		Test_BackgroundNewTexture,			"",													kExit_Success},
 	{"SlotReuseClipboard",			Test_SlotReuseClipboard,			"Clipboard not sent when reusing a client entry",	kExit_Success},
 	{"ConnectOut",					Test_ConnectOut,					"",													kExit_Success},
 	{"ConnectOutAuto",				Test_ConnectOutAuto,				"",													kExit_Success},
@@ -1887,6 +1910,7 @@ const Test kTests[] =
 	{"EndToEndDisplay",				Test_EndToEndDisplay,				"",													kExit_Success},
 	{"EndToEndInput",				Test_EndToEndInput,					"",													kExit_Success},
 	{"EndToEndClipboard",			Test_EndToEndClipboard,				"",													kExit_Success},
+	{"BackgroundReplacedTexture",	Test_BackgroundReplacedTexture,		"Background keeps the replaced texture",			kExit_Success},
 	{"EndToEndBackground",			Test_EndToEndBackground,			"",													kExit_Success},
 	{"EndToEndConnectOut",			Test_EndToEndConnectOut,			"",													kExit_Success},
 	{"SilentConnection",			Test_SilentConnection,				"Silent connection blocks the other ones",			kExit_Success},
@@ -1898,7 +1922,7 @@ const Test kTests[] =
 	{"PortChange",					Test_PortChange,					"Previous port still open after changing it",		kExit_Success},
 	{"InputLongText",				Test_InputLongText,					"Long text not sent intact",						kExit_Success},
 	{"ConfigReadOnly",				Test_ConfigReadOnly,				"Server settings missing from second file",			kExit_Success},
-	{"BackgroundNoAlpha",			Test_BackgroundNoAlpha,				"Picture without alpha channel loaded wrong",		kExit_Check},
+	{"BackgroundNoAlpha",			Test_BackgroundNoAlpha,				"",													kExit_Success},
 };
 
 } // namespace NetImguiTest
