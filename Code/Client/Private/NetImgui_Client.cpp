@@ -472,13 +472,14 @@ bool Communications_Initialize(ClientInfo& client)
 
 		StringCopy(client.mServerName, cmdVersionRcv.mClientName);
 		client.mPendingClientNameOut.Free();									// Handshake already sent the current name
-		client.mpSocketComs					= pNewComSocket;					// Take ownerhip of socket
 		client.mBGSettingSent.mTextureId	= client.mBGSetting.mTextureId-1u;	// Force sending the Background settings (by making different than current settings)
 		client.mFrameIndex					= 0;
 		client.mClientTextureIDNext			= 0;
 		client.mServerForceConnectEnabled	= (cmdVersionRcv.mFlags & static_cast<uint8_t>(CmdVersion::eFlags::ConnectExclusive)) == 0;
 		client.mPendingRcv					= PendingCom();
 		client.mPendingSend					= PendingCom();
+		// Must be last, the main thread starts using the values above as soon as it sees a connection
+		client.mpSocketComs					= pNewComSocket;					// Take ownerhip of socket
 	}
 
 	// Disconnect pending socket if init failed
