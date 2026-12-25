@@ -182,7 +182,7 @@ void Communications_Outgoing_Background(ClientInfo& client)
 	if( pPendingBackground )
 	{
 		client.mPendingSend.pCommand	= pPendingBackground;
-		client.mPendingSend.bAutoFree	= false;
+		client.mPendingSend.bAutoFree	= true;
 	}
 }
 
