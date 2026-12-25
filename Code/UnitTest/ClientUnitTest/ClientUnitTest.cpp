@@ -314,7 +314,7 @@ void Test_InputKeys()
 			for(int key(0); key<Internal::CmdInput::ImGuiKey_MouseLeft; ++key)
 			{
 				const ImGuiKey imguiKey = static_cast<ImGuiKey>(ImGuiKey_NamedKey_BEGIN + key);
-				if( imguiKey != ImGuiKey_Oem102 && ImGui::IsKeyDown(imguiKey) != isDown(key) ){ // Oem102 has its own test
+				if( ImGui::IsKeyDown(imguiKey) != isDown(key) ){
 					printf("         Problem with key '%s'\n", ImGui::GetKeyName(imguiKey));
 					CHECK(ImGui::IsKeyDown(imguiKey) == isDown(key));
 				}
@@ -351,18 +351,6 @@ void Test_InputKeys()
 			CHECK(ImGui::GetKeyData(static_cast<ImGuiKey>(ImGuiKey_GamepadLStickLeft + i))->AnalogValue == input.mInputAnalog[i]);
 		}
 	});
-	ClientShutdown();
-}
-
-// Key found next to left 'Shift' on most non-US keyboards
-void Test_InputKeyOem102()
-{
-	FakeServer server;
-	InputStartup(server);
-	Internal::CmdInput input = CreateInput();
-	SetKeyDown(input, Internal::CmdInput::ImGuiKey_Oem102);
-	SendInput(server, input);
-	DrawFrame([](){ CHECK(ImGui::IsKeyDown(ImGuiKey_Oem102)); });
 	ClientShutdown();
 }
 
@@ -1009,7 +997,6 @@ const Test kTests[] =
 	{"InputMouse",					Test_InputMouse,					"",													kExit_Success},
 	{"InputReconnect",				Test_InputReconnect,				"",													kExit_Success},
 	{"InputKeys",					Test_InputKeys,						"",													kExit_Success},
-	{"InputKeyOem102",				Test_InputKeyOem102,				"Oem102 key not received",							kExit_Check},
 	{"InputText",					Test_InputText,						"",													kExit_Success},
 	{"InputCallbacks",				Test_InputCallbacks,				"",													kExit_Success},
 	{"Clipboard",					Test_Clipboard,						"",													kExit_Success},

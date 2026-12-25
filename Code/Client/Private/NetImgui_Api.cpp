@@ -844,6 +844,9 @@ bool ProcessInputData(Client::ClientInfo& client)
 		AddInputDown(ImGuiKey_AppBack)
 		AddInputDown(ImGuiKey_AppForward)
 #endif
+#if IMGUI_VERSION_NUM >= 19200
+		AddInputDown(ImGuiKey_Oem102)
+#endif
 		// Gamepad
 		AddInputDown(ImGuiKey_GamepadStart)
 		AddInputDown(ImGuiKey_GamepadBack)
