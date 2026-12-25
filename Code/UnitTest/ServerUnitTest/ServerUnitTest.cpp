@@ -1907,7 +1907,7 @@ const Test kTests[] =
 	{"RenameKeepsWindow",			Test_RenameKeepsWindow,				"Renamed client gets a new window",					kExit_Success},
 	{"RenameLongNames",				Test_RenameLongNames,				"Long names cut off the window index",				kExit_Success},
 	{"PortChange",					Test_PortChange,					"Previous port still open after changing it",		kExit_Success},
-	{"InputLongText",				Test_InputLongText,					"Long text not sent intact",						kExit_Check},
+	{"InputLongText",				Test_InputLongText,					"Long text not sent intact",						kExit_Success},
 	{"ClientAddress",				Test_ClientAddress,					"Client displayed with the server address",			kExit_Check},
 	{"ConfigReadOnly",				Test_ConfigReadOnly,				"Server settings missing from second file",			kExit_Check},
 	{"BackgroundNoAlpha",			Test_BackgroundNoAlpha,				"Picture without alpha channel loaded wrong",		kExit_Check},

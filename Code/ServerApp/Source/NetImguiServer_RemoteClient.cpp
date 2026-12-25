@@ -686,15 +686,12 @@ void Client::CaptureImguiInput()
 	}
 
 	// Copy waiting characters inputs
+	static_assert(sizeof(pNewInput->mKeyChars[0]) == sizeof(ImWchar), "Update CmdInput::mKeyChars to match the Dear ImGui character size");
 	size_t addedKeyCount = std::min<size_t>(NetImgui::Internal::ArrayCount(pNewInput->mKeyChars)-pNewInput->mKeyCharCount, mPendingInputChars.size());
 	if( addedKeyCount ){
 		memcpy(&pNewInput->mKeyChars[pNewInput->mKeyCharCount], &mPendingInputChars[0], addedKeyCount*sizeof(ImWchar));
 		pNewInput->mKeyCharCount	+= static_cast<uint16_t>(addedKeyCount);
-		size_t charRemainCount		= mPendingInputChars.size() - addedKeyCount;
-		if( charRemainCount > 0 ){
-			memcpy(&mPendingInputChars[0], &mPendingInputChars[addedKeyCount], mPendingInputChars.size()-addedKeyCount);
-		}
-		mPendingInputChars.resize( charRemainCount );
+		mPendingInputChars.erase(mPendingInputChars.begin(), mPendingInputChars.begin()+addedKeyCount);
 	}
 
 	mPendingInputOut.Assign(pNewInput);
