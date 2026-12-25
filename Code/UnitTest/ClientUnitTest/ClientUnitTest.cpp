@@ -397,11 +397,17 @@ void Test_InputText()
 // Program can process some inputs itself, without Dear ImGui receiving them
 void Test_InputCallbacks()
 {
-	static int sKeyCount(0), sCharCount(0);
+	static int sKeyCount(0), sCharCount(0), sModDownCount(0), sModUpCount(0);
 	FakeServer server;
 	InputStartup(server);
 	NetImgui::SetKeyboardInputCallbacks(
-		[](ImGuiKey key, bool bDown){ sKeyCount += key == ImGuiKey_A && bDown ? 1 : 0; return key == ImGuiKey_A; },
+		[](ImGuiKey key, bool bDown)
+		{
+			sKeyCount		+= key == ImGuiKey_A && bDown ? 1 : 0;
+			sModDownCount	+= key == ImGuiMod_Ctrl && bDown ? 1 : 0;
+			sModUpCount		+= key == ImGuiMod_Ctrl && !bDown ? 1 : 0;
+			return key == ImGuiKey_A;
+		},
 		[](ImWchar character){ sCharCount += character == 'a' ? 1 : 0; return character == 'a'; });
 	Internal::CmdInput input = CreateInput();
 	SetKeyDown(input, Internal::CmdInput::ImGuiKey_A);
@@ -416,6 +422,17 @@ void Test_InputCallbacks()
 		CHECK(!ImGui::IsKeyDown(ImGuiKey_A) && ImGui::IsKeyDown(ImGuiKey_B));
 		CHECK(ImGui::GetIO().InputQueueCharacters.Size == 1 && ImGui::GetIO().InputQueueCharacters[0] == 'b');
 	});
+
+	// Modifiers are only reported when their state changes, not on every frame
+	input				= CreateInput();
+	SetKeyDown(input, Internal::CmdInput::ImGuiKey_ReservedForModCtrl);
+	SendInput(server, input);
+	DrawFrame([](){});
+	DrawFrame([](){ CHECK(sModDownCount == 1 && sModUpCount == 0 && ImGui::GetIO().KeyCtrl); });
+	input				= CreateInput();
+	SendInput(server, input);
+	DrawFrame([](){});
+	DrawFrame([](){ CHECK(sModDownCount == 1 && sModUpCount == 1 && !ImGui::GetIO().KeyCtrl); });
 	ClientShutdown();
 }
 

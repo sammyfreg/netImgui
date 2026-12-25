@@ -677,18 +677,6 @@ static inline void AddKeyEvent(const Client::ClientInfo& client, const CmdInput*
 #endif
 }
 
-#if IMGUI_VERSION_NUM >= 18700
-//=================================================================================================
-// Forward a key modifier status change to Dear ImGui (or to the application callback, when assigned)
-//=================================================================================================
-static inline void AddKeyModEvent(const Client::ClientInfo& client, ImGuiKey imguiMod, bool bDown)
-{
-	if( !client.mKeyEventFunction || !client.mKeyEventFunction(imguiMod, bDown) ){
-		ImGui::GetIO().AddKeyEvent(imguiMod, bDown);
-	}
-}
-#endif
-
 //=================================================================================================
 // Forward an analog key (gamepad) status change to Dear ImGui
 //=================================================================================================
@@ -894,10 +882,10 @@ bool ProcessInputData(Client::ClientInfo& client)
 		#define ImGuiMod_Alt		ImGuiKey_ModAlt
 		#define ImGuiMod_Super		ImGuiKey_ModSuper
 	#endif
-		AddKeyModEvent(client, ImGuiMod_Ctrl,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModCtrl));
-		AddKeyModEvent(client, ImGuiMod_Shift,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModShift));
-		AddKeyModEvent(client, ImGuiMod_Alt,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModAlt));
-		AddKeyModEvent(client, ImGuiMod_Super,	pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModSuper));
+		AddKeyEvent(client, pCmdInput, CmdInput::ImGuiKey_ReservedForModCtrl,	ImGuiMod_Ctrl);
+		AddKeyEvent(client, pCmdInput, CmdInput::ImGuiKey_ReservedForModShift,	ImGuiMod_Shift);
+		AddKeyEvent(client, pCmdInput, CmdInput::ImGuiKey_ReservedForModAlt,	ImGuiMod_Alt);
+		AddKeyEvent(client, pCmdInput, CmdInput::ImGuiKey_ReservedForModSuper,	ImGuiMod_Super);
 
 		// Mouse
 		io.AddMouseWheelEvent(wheelX, wheelY);
