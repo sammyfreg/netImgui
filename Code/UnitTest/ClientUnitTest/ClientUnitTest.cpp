@@ -709,7 +709,7 @@ void InvalidSize(uint32_t claimedSize)
 void Test_InvalidSizeSmall()	{ InvalidSize(sizeof(Internal::CmdHeader)); }
 
 // Client would allocate this amount of memory (more than any reasonable clipboard), and wait for this much data
-void Test_InvalidSizeBig()		{ InvalidSize(256*1024*1024); }
+void Test_InvalidSizeBig()		{ InvalidSize(512*1024*1024); }
 
 // More characters than there's room for in the command, reading past the end of the list
 void Test_InvalidKeyCount()
@@ -1013,9 +1013,9 @@ const Test kTests[] =
 	{"InvalidCommand",				Test_InvalidCommand,				"",													kExit_Success},
 	{"InvalidHandshake",			Test_InvalidHandshake,				"",													kExit_Success},
 	{"InvalidHandshakeSize",			Test_InvalidHandshakeSize,			"Handshake written past the end of the variable",	kExit_Success},
-	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Check},
-	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Check},
-	{"InvalidKeyCount",				Test_InvalidKeyCount,				"Characters read past the end of the list",			kExit_Check},
+	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Success},
+	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Success},
+	{"InvalidKeyCount",				Test_InvalidKeyCount,				"Characters read past the end of the list",			kExit_Success},
 	{"CompressionToggle",			Test_CompressionToggle,				"Corrupted display after toggling compression",		kExit_Success},
 	{"TextureReplaceConnected",		Test_TextureReplaceConnected,		"Replaced textures never released",					kExit_Success},
 	{"TextureReplaceDisconnected",	Test_TextureReplaceDisconnected,	"Replaced textures never released",					kExit_Success},

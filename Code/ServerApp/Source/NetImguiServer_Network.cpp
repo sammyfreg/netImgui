@@ -26,8 +26,11 @@ static std::atomic_uint64_t		gStatsDataRcvd(0);
 void Communications_Incoming_CmdTexture(RemoteClient::Client& Client)
 {
 	auto pCmdTexture				= reinterpret_cast<NetImgui::Internal::CmdTexture*>(Client.mPendingRcv.pCommand);
+	if( !pCmdTexture->ToPointersChecked() ){
+		Client.mPendingRcv.bError	= true;
+		return;
+	}
 	Client.mPendingRcv.bAutoFree	= false; // Taking ownership of the data
-	pCmdTexture->mpTextureData.ToPointer();
 
 	// For debug tracking
 	uint32_t idx									= Client.mTextureHistoryIndex % IM_ARRAYSIZE(Client.mTextureHistory);
@@ -62,8 +65,11 @@ void Communications_Incoming_CmdBackground(RemoteClient::Client& Client)
 void Communications_Incoming_CmdDrawFrame(RemoteClient::Client& Client)
 {
 	auto pCmdDraw					= reinterpret_cast<NetImgui::Internal::CmdDrawFrame*>(Client.mPendingRcv.pCommand);
+	if( !pCmdDraw->ToPointersChecked() ){
+		Client.mPendingRcv.bError	= true;
+		return;
+	}
 	Client.mPendingRcv.bAutoFree	= false; // Taking ownership of the data
-	pCmdDraw->ToPointers();
 	Client.ReceiveDrawFrame(pCmdDraw);
 }
 
@@ -73,8 +79,11 @@ void Communications_Incoming_CmdDrawFrame(RemoteClient::Client& Client)
 void Communications_Incoming_CmdClipboard(RemoteClient::Client& Client)
 {
 	auto pCmdClipboard				= reinterpret_cast<NetImgui::Internal::CmdClipboard*>(Client.mPendingRcv.pCommand);
+	if( !pCmdClipboard->ToPointersChecked() ){
+		Client.mPendingRcv.bError	= true;
+		return;
+	}
 	Client.mPendingRcv.bAutoFree	= false; // Taking ownership of the data
-	pCmdClipboard->ToPointers();
 	Client.mPendingClipboardIn.Assign(pCmdClipboard);
 }
 
@@ -85,6 +94,7 @@ void Communications_Incoming_CmdClientName(RemoteClient::Client& Client)
 {
 	auto pCmdClientName				= reinterpret_cast<NetImgui::Internal::CmdClientName*>(Client.mPendingRcv.pCommand);
 	Client.mPendingRcv.bAutoFree	= false; // Taking ownership of the data
+	pCmdClientName->mClientName[ArrayCount(pCmdClientName->mClientName)-1] = 0; // Never trust the other side to terminate its strings
 	Client.mPendingClientNameIn.Assign(pCmdClientName);
 }
 
@@ -98,10 +108,10 @@ void Communications_Incoming(RemoteClient::Client& Client)
 		//-----------------------------------------------------------------------------------------
 		// 1. Ready to receive new command, starts the process by reading Header
 		//-----------------------------------------------------------------------------------------
-		if( Client.mPendingRcv.IsReady() )
+		if( Client.mPendingRcv.IsIdle() )
 		{
-			Client.mCmdPendingRead			= NetImgui::Internal::CmdPendingRead();
-			Client.mPendingRcv.pCommand		= &Client.mCmdPendingRead;
+			Client.mCmdHeaderRcv			= NetImgui::Internal::CmdHeader();
+			Client.mPendingRcv.pCommand		= &Client.mCmdHeaderRcv;
 			Client.mPendingRcv.bAutoFree	= false;
 		}
 
@@ -112,12 +122,17 @@ void Communications_Incoming(RemoteClient::Client& Client)
 		{
 			::Network::DataReceive(Client.mpSocket, Client.mPendingRcv);
 
-			// Detected a new command bigger than header, allocate memory for it
-			if( Client.mPendingRcv.pCommand->mSize > sizeof(NetImgui::Internal::CmdPendingRead) &&
-				Client.mPendingRcv.pCommand == &Client.mCmdPendingRead )
+			// Header received, refuse sizes that make no sense before using them
+			const bool bHeaderDone = Client.mPendingRcv.pCommand == &Client.mCmdHeaderRcv && Client.mPendingRcv.SizeCurrent >= sizeof(CmdHeader);
+			if( bHeaderDone && !IsCmdSizeValid(Client.mCmdHeaderRcv) )
 			{
-				CmdPendingRead* pCmdHeader		= reinterpret_cast<NetImgui::Internal::CmdPendingRead*>(netImguiSizedNew<uint8_t>(Client.mPendingRcv.pCommand->mSize));
-				*pCmdHeader						= Client.mCmdPendingRead;
+				Client.mPendingRcv.bError		= true;
+			}
+			// Detected a new command bigger than header, allocate memory for it
+			else if( bHeaderDone && Client.mCmdHeaderRcv.mSize > sizeof(NetImgui::Internal::CmdHeader) )
+			{
+				CmdHeader* pCmdHeader			= reinterpret_cast<NetImgui::Internal::CmdHeader*>(netImguiSizedNew<uint8_t>(Client.mPendingRcv.pCommand->mSize));
+				*pCmdHeader						= Client.mCmdHeaderRcv;
 				Client.mPendingRcv.pCommand		= pCmdHeader;
 				Client.mPendingRcv.bAutoFree	= true;
 			}
@@ -191,7 +206,7 @@ void Communications_Outgoing(RemoteClient::Client& Client)
 		}
 	}
 
-	if( Client.mPendingSend.IsReady() )
+	if( Client.mPendingSend.IsIdle() )
 	{
 		NetImgui::Internal::CmdClipboard* pClipboardCmd = Client.TakePendingClipboard();
 		if( pClipboardCmd ){
@@ -201,7 +216,7 @@ void Communications_Outgoing(RemoteClient::Client& Client)
 		}
 	}
 
-	if( Client.mPendingSend.IsReady() )
+	if( Client.mPendingSend.IsIdle() )
 	{
 		NetImgui::Internal::CmdInput* pInputCmd			= Client.TakePendingInput();
 		Client.mPendingSend.pCommand					= pInputCmd;
@@ -272,14 +287,14 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 	const bool ConnectExclusive	= NetImguiServer::Config::Client::GetProperty_BlockTakeover(pClient->mClientConfigID);
 	cmdVersionSend.mFlags		|= ConnectExclusive ? static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::ConnectExclusive) : 0;
 	cmdVersionSend.mFlags		|= ConnectForce ? static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::ConnectForce) : 0;
-	PendingSend.pCommand		= reinterpret_cast<CmdPendingRead*>(&cmdVersionSend);
+	PendingSend.pCommand		= &cmdVersionSend;
 	while( !gbShutdown && !PendingSend.IsDone() ){
 		::Network::DataSend(pClientSocket, PendingSend);
 	}
 
 	if( !PendingSend.IsError() )
 	{
-		PendingRcv.pCommand	= reinterpret_cast<CmdPendingRead*>(&cmdVersionRcv);
+		PendingRcv.pCommand	= &cmdVersionRcv;
 		// Sleep instead of busy-waiting, and abort the handshake when the Client stays silent,
 		// since other connections wait on this one to be done
 		const std::chrono::steady_clock::time_point handshakeTimeoutTime	= std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -294,7 +309,7 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 				::Network::DataReceive(pClientSocket, PendingRcv);
 				// Refuse the connection before receiving more, this size from the other side decides
 				// how much is written into 'cmdVersionRcv'
-				PendingRcv.bError |= cmdVersionRcv.mSize != sizeof(cmdVersionRcv);
+				PendingRcv.bError |= PendingRcv.SizeCurrent >= sizeof(CmdHeader) && cmdVersionRcv.mSize != sizeof(cmdVersionRcv);
 			}
 		}
 
@@ -324,6 +339,11 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 																										: NetImguiServer::Config::Client::eStatus::ErrorBusy);
 				return false;
 			}
+
+			// Never trust the other side to terminate its strings
+			cmdVersionRcv.mClientName[ArrayCount(cmdVersionRcv.mClientName)-1]				= 0;
+			cmdVersionRcv.mImguiVerName[ArrayCount(cmdVersionRcv.mImguiVerName)-1]			= 0;
+			cmdVersionRcv.mNetImguiVerName[ArrayCount(cmdVersionRcv.mNetImguiVerName)-1]	= 0;
 
 			pClient->Initialize();
 			pClient->mInfoImguiVerID	= cmdVersionRcv.mImguiVerID;

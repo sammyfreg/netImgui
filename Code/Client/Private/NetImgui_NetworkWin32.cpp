@@ -202,7 +202,7 @@ void DataReceive(SocketInfo* pClientSocket, NetImgui::Internal::PendingCom& Pend
 	// Receive data from remote connection
 	int resultRcv = recv(	pClientSocket->mSocket,
 							&reinterpret_cast<char*>(PendingComRcv.pCommand)[PendingComRcv.SizeCurrent],
-							static_cast<int>(PendingComRcv.pCommand->mSize-PendingComRcv.SizeCurrent),
+							static_cast<int>(PendingComRcv.GetSizeExpected()-PendingComRcv.SizeCurrent),
 							0);
 
 	// Note: 'DataReceive' is called after pending data has been confirm.

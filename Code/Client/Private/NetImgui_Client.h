@@ -93,7 +93,7 @@ struct ClientInfo
 	TimePoint							mLastOutgoingDrawCheckTime;				// When we last checked if we have a pending draw command to send
 	TimePoint							mLastOutgoingDrawTime;					// When we last sent an updated draw command to the server
 	BufferKeys							mPendingKeyIn;							// Keys pressed received. Results of 2 CmdInputs are concatenated if received before being processed
-	CmdPendingRead						mCmdPendingRead;						// Used to get info on the next incoming command from Server
+	CmdHeader							mCmdHeaderRcv;							// Used to get info on the next incoming command from Server
 	CmdBackground						mBGSetting;								// Current value assigned to background appearance by user
 	CmdBackground						mBGSettingSent;							// Last sent value to remote server
 	uint64_t							mFrameIndex					= {0};		// Incremented every time we send a DrawFrame Command

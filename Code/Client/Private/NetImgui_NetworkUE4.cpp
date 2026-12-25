@@ -184,7 +184,7 @@ void DataReceive(SocketInfo* pClientSocket, NetImgui::Internal::PendingCom& Pend
 
 	int32 sizeRcv(0);
 	if( pClientSocket->mpSocket->Recv(	&reinterpret_cast<uint8*>(PendingComRcv.pCommand)[PendingComRcv.SizeCurrent],
-										static_cast<int>(PendingComRcv.pCommand->mSize-PendingComRcv.SizeCurrent),
+										static_cast<int>(PendingComRcv.GetSizeExpected()-PendingComRcv.SizeCurrent),
 										sizeRcv,
 										ESocketReceiveFlags::None) )
 	{

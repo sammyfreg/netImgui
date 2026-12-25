@@ -130,6 +130,10 @@ static void SetClipboardTextFn_NetImguiImpl(ImGuiContext* ctx, const char* text)
 void Communications_Incoming_Input(ClientInfo& client)
 {
 	auto pCmdInput					= static_cast<CmdInput*>(client.mPendingRcv.pCommand);
+	if( pCmdInput->mKeyCharCount > ArrayCount(pCmdInput->mKeyChars) ){
+		client.mPendingRcv.bError	= true;
+		return;
+	}
 	client.mPendingRcv.bAutoFree	= false; // Taking ownership of the data
 	client.mDesiredFps				= pCmdInput->mDesiredFps > 0.f ? pCmdInput->mDesiredFps : 0.f;
 	size_t keyCount(pCmdInput->mKeyCharCount);
@@ -144,8 +148,11 @@ void Communications_Incoming_Input(ClientInfo& client)
 void Communications_Incoming_Clipboard(ClientInfo& client)
 {
 	auto pCmdClipboard				= static_cast<CmdClipboard*>(client.mPendingRcv.pCommand);
+	if( !pCmdClipboard->ToPointersChecked() ){
+		client.mPendingRcv.bError	= true;
+		return;
+	}
 	client.mPendingRcv.bAutoFree	= false; // Taking ownership of the data
-	pCmdClipboard->ToPointers();
 	client.mPendingClipboardIn.Assign(pCmdClipboard);
 }
 
@@ -269,10 +276,10 @@ bool Communications_Incoming(ClientInfo& client)
 		//-----------------------------------------------------------------------------------------
 		// 1. Ready to receive new command, starts the process by reading Header
 		//-----------------------------------------------------------------------------------------
-		if( client.mPendingRcv.IsReady() )
+		if( client.mPendingRcv.IsIdle() )
 		{
-			client.mCmdPendingRead			= CmdPendingRead();
-			client.mPendingRcv.pCommand		= &client.mCmdPendingRead;
+			client.mCmdHeaderRcv			= CmdHeader();
+			client.mPendingRcv.pCommand		= &client.mCmdHeaderRcv;
 			client.mPendingRcv.bAutoFree	= false;
 		}
 
@@ -283,12 +290,17 @@ bool Communications_Incoming(ClientInfo& client)
 		{
 			Network::DataReceive(client.mpSocketComs, client.mPendingRcv);
 
-			// Detected a new command bigger than header, allocate memory for it
-			if( client.mPendingRcv.pCommand->mSize > sizeof(CmdPendingRead) &&
-				client.mPendingRcv.pCommand == &client.mCmdPendingRead )
+			// Header received, refuse sizes that make no sense before using them
+			const bool bHeaderDone = client.mPendingRcv.pCommand == &client.mCmdHeaderRcv && client.mPendingRcv.SizeCurrent >= sizeof(CmdHeader);
+			if( bHeaderDone && !IsCmdSizeValid(client.mCmdHeaderRcv) )
 			{
-				CmdPendingRead* pCmdHeader		= reinterpret_cast<CmdPendingRead*>(netImguiSizedNew<uint8_t>(client.mPendingRcv.pCommand->mSize));
-				*pCmdHeader						= client.mCmdPendingRead;
+				client.mPendingRcv.bError		= true;
+			}
+			// Detected a new command bigger than header, allocate memory for it
+			else if( bHeaderDone && client.mCmdHeaderRcv.mSize > sizeof(CmdHeader) )
+			{
+				CmdHeader* pCmdHeader			= reinterpret_cast<CmdHeader*>(netImguiSizedNew<uint8_t>(client.mPendingRcv.pCommand->mSize));
+				*pCmdHeader						= client.mCmdHeaderRcv;
 				client.mPendingRcv.pCommand		= pCmdHeader;
 				client.mPendingRcv.bAutoFree	= true;
 			}
@@ -369,7 +381,7 @@ bool Communications_Outgoing(ClientInfo& client)
 	constexpr uint32_t kCommandCounts = IM_ARRAYSIZE(kCommandsOrder);
 
 	uint32_t Index(0);
-	while( client.mPendingSend.IsReady() && Index<kCommandCounts )
+	while( client.mPendingSend.IsIdle() && Index<kCommandCounts )
 	{
 		CmdHeader::eCommands NextCmd = kCommandsOrder[Index++];
 		switch( NextCmd )
@@ -414,7 +426,7 @@ bool Communications_Initialize(ClientInfo& client)
 	//---------------------------------------------------------------------------------------------
 	// Handshake confirming connection validity
 	//---------------------------------------------------------------------------------------------
-	PendingRcv.pCommand = reinterpret_cast<CmdPendingRead*>(&cmdVersionRcv);
+	PendingRcv.pCommand = &cmdVersionRcv;
 	// Sleep instead of busy-waiting, and abort the handshake when the Server goes silent
 	const std::chrono::steady_clock::time_point handshakeTimeoutTime	= std::chrono::steady_clock::now() + std::chrono::seconds(5);
 	bool bHandshakeTimedOut												= false;
@@ -428,9 +440,11 @@ bool Communications_Initialize(ClientInfo& client)
 			Network::DataReceive(client.mpSocketPending, PendingRcv);
 			// Refuse the connection before receiving more, this size from the other side decides
 			// how much is written into 'cmdVersionRcv'
-			PendingRcv.bError |= cmdVersionRcv.mSize != sizeof(cmdVersionRcv);
+			PendingRcv.bError |= PendingRcv.SizeCurrent >= sizeof(CmdHeader) && cmdVersionRcv.mSize != sizeof(cmdVersionRcv);
 		}
 	}
+
+	cmdVersionRcv.mClientName[ArrayCount(cmdVersionRcv.mClientName)-1] = 0; // Never trust the other side to terminate its strings
 
 	bool bForceConnect	= client.mServerForceConnectEnabled && (cmdVersionRcv.mFlags & static_cast<uint8_t>(CmdVersion::eFlags::ConnectForce)) != 0;
 	bool bCanConnect	= !PendingRcv.IsError() &&
@@ -446,7 +460,7 @@ bool Communications_Initialize(ClientInfo& client)
 	cmdVersionSend.mFlags			|= client.IsConnected() && !client.mServerForceConnectEnabled ? static_cast<uint8_t>(CmdVersion::eFlags::IsUnavailable) : 0;
 	cmdVersionSend.mFlags			|= client.mFocusOnConnect ? static_cast<uint8_t>(CmdVersion::eFlags::FocusOnConnect) : 0;
 
-	PendingSend.pCommand	= reinterpret_cast<CmdPendingRead*>(&cmdVersionSend);
+	PendingSend.pCommand	= &cmdVersionSend;
 	while( !PendingSend.IsDone() ){
 		Network::DataSend(client.mpSocketPending, PendingSend);
 	}

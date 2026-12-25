@@ -53,6 +53,9 @@ void Client::ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame* pFrameData)
 			NetImgui::Internal::CmdDrawFrame* pUncompressedFrame = NetImgui::Internal::DecompressCmdDrawFrame(mpFrameDrawPrev, pFrameData);
 			netImguiDeleteSafe( pFrameData );
 			pFrameData = pUncompressedFrame;
+			if( !pFrameData ){
+				mbDisconnectPending = true; // Invalid compressed data
+			}
 		}
 		// Missing previous frame data
 		// ignore this drawframe and request a new uncompressed one to be able to resume display
@@ -61,6 +64,12 @@ void Client::ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame* pFrameData)
 			mbCompressionSkipOncePending = true;
 			netImguiDeleteSafe( pFrameData );
 		}
+	}
+
+	// Draws pointing outside of their buffers
+	if( pFrameData && !pFrameData->IsDrawsValid() ){
+		mbDisconnectPending = true;
+		netImguiDeleteSafe( pFrameData );
 	}
 
 	netImguiDeleteSafe( mpFrameDrawPrev );
@@ -148,7 +157,7 @@ void Client::ProcessPendingTextureCmds()
 			}
 		}
 		// Update a Texture
-		else if(isUpdate && serverTex && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_WantDestroy && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_Destroyed)
+		else if(isUpdate && serverTex && serverTex->mTexData.Pixels != nullptr && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_WantDestroy && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_Destroyed)
 		{
 			auto TexFormat = static_cast<NetImgui::eTexFormat>(pTextureCmd->mFormat);
 			if( serverTex->mTexData.Width < (int)(pTextureCmd->mWidth + pTextureCmd->mOffsetX) ||
@@ -439,7 +448,9 @@ void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame
 	if (!pCmdDrawFrame){
 		return;
 	}
-	mMouseCursor					= static_cast<ImGuiMouseCursor>(pCmdDrawFrame->mMouseCursor);
+	// Main thread can use 'mMouseCursor' at any time, never assign it an invalid value
+	const ImGuiMouseCursor cursor	= static_cast<ImGuiMouseCursor>(pCmdDrawFrame->mMouseCursor);
+	mMouseCursor					= cursor >= ImGuiMouseCursor_None && cursor < ImGuiMouseCursor_COUNT ? cursor : ImGuiMouseCursor_Arrow;
 
 	NetImguiImDrawData* pDrawData	= NetImgui::Internal::netImguiNew<NetImguiImDrawData>();
 	pDrawData->mFrameIndex			= pCmdDrawFrame->mFrameIndex;
@@ -462,9 +473,9 @@ void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame
 	if( pCmdDrawFrame->mTotalDrawCount != 0 )
 	{
 		uint32_t indexOffset(0), vertexOffset(0);
-		ImDrawIdx* pIndexDst			= &pCmdList->IdxBuffer[0];
-		ImDrawVert* pVertexDst			= &pCmdList->VtxBuffer[0];
-		ImDrawCmd* pCommandDst			= &pCmdList->CmdBuffer[0];
+		ImDrawIdx* pIndexDst			= pCmdList->IdxBuffer.Data; // Can be null, when no draw has any content
+		ImDrawVert* pVertexDst			= pCmdList->VtxBuffer.Data;
+		ImDrawCmd* pCommandDst			= pCmdList->CmdBuffer.Data;
 
 		for(uint32_t i(0); i<pCmdDrawFrame->mDrawGroupCount; ++i){
 			const NetImgui::Internal::ImguiDrawGroup& drawGroup = pCmdDrawFrame->mpDrawGroups[i];

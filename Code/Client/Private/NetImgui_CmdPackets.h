@@ -10,17 +10,12 @@ namespace NetImgui { namespace Internal
 struct alignas(8) CmdHeader
 {
 	enum class eCommands : uint8_t { Version, Texture, Input, DrawFrame, Background, Clipboard, ClientName, Count };
+				CmdHeader() = default;
 				CmdHeader(eCommands CmdType, uint16_t Size) : mSize(Size), mType(CmdType){}
-	uint32_t	mSize		= 0;
+	uint32_t	mSize		= sizeof(CmdHeader);
 	eCommands	mType		= eCommands::Count;
 	uint8_t		mSent		= false;	// True when command finished being sent to client or server
 	uint8_t		mPadding[2]	= {};
-};
-
-// Used as step 1 of 2 of reading incoming transmission between Client/Server, to get header whose size we know
-struct alignas(8) CmdPendingRead : public CmdHeader
-{
-	CmdPendingRead() : CmdHeader(eCommands::Count, sizeof(CmdPendingRead)){}
 };
 
 struct alignas(8) CmdVersion : public CmdHeader
@@ -235,6 +230,7 @@ struct alignas(8) CmdTexture : public CmdHeader
 		uint64_t					mpNextPadding;										// Union with a uint64_t so the entry always occupies 8 bytes, keeping the class layout/size
 	};
 	OffsetPointer<uint8_t>			mpTextureData;
+	inline bool						ToPointersChecked();								// Used on received data (see 'ToPointerChecked')
 };
 
 struct alignas(8) CmdDrawFrame : public CmdHeader
@@ -252,6 +248,8 @@ struct alignas(8) CmdDrawFrame : public CmdHeader
 	uint8_t							mCompressed			= false;
 	uint8_t							PADDING[3]			= {};
 	OffsetPointer<ImguiDrawGroup>	mpDrawGroups;
+	inline bool						ToPointersChecked();	// Used on received data (see 'ToPointerChecked')
+	inline bool						IsDrawsValid()const;	// Used on received data, once uncompressed
 	inline void						ToPointers();
 	inline void						ToOffsets();
 };
@@ -272,6 +270,7 @@ struct alignas(8) CmdClipboard : public CmdHeader
 	CmdClipboard() : CmdHeader(CmdHeader::eCommands::Clipboard, sizeof(CmdClipboard)){}
 	uint64_t						mByteSize			= 0;
 	OffsetPointer<char>				mContentUTF8;
+	inline bool						ToPointersChecked();	// Used on received data (see 'ToPointerChecked')
 	inline void						ToPointers();
 	inline void						ToOffsets();
 	inline static CmdClipboard*		Create(const char* clipboard);
@@ -294,10 +293,26 @@ struct PendingCom
 	bool		bError		= false;	// If an error occurs during coms
 	uint8_t		padding[6]	= {};
 	inline bool	IsError()const		{ return bError; }
-	inline bool	IsDone()const		{ return IsError() || (pCommand && pCommand->mSize == SizeCurrent); }
-	inline bool	IsReady()const		{ return !IsError() && pCommand == nullptr; }
-	inline bool	IsPending()const	{ return !IsError() && !IsDone() && !IsReady(); }
+	// The command size is only known once the header has been entirely received
+	inline size_t GetSizeExpected()const{ return SizeCurrent < sizeof(CmdHeader) ? sizeof(CmdHeader) : pCommand->mSize; }
+	inline bool	IsDone()const		{ return IsError() || (pCommand && SizeCurrent >= sizeof(CmdHeader) && pCommand->mSize == SizeCurrent); }
+	inline bool	IsIdle()const		{ return !IsError() && pCommand == nullptr; }	// No transfer in progress, can start a new one
+	inline bool	IsPending()const	{ return !IsError() && !IsDone() && !IsIdle(); }
 };
+
+//=================================================================================================
+// Validation of the content received from the other side, which cannot be trusted.
+//	1. 'IsCmdSizeValid' on the header, before allocating memory for the command
+//	2. 'ToPointersChecked' on the command, before using any of its sizes, counts or offsets.
+//		When it returns false, some offsets might already be converted and the command must be discarded
+//=================================================================================================
+constexpr uint32_t kCmdSizeMax_Ignored		= 64*1024;							// Commands with no use for the receiver
+constexpr uint32_t kCmdSizeMax_Clipboard	= 256*1024*1024;
+constexpr uint32_t kCmdSizeMax_DrawFrame	= 256*1024*1024;
+constexpr uint32_t kTexturePixelMax			= 16384*16384;						// Largest texture supported by most graphics APIs
+constexpr uint32_t kCmdSizeMax_Texture		= kTexturePixelMax*4 + sizeof(CmdTexture);
+
+inline bool IsCmdSizeValid(const CmdHeader& header);
 
 }} // namespace NetImgui::Internal
 

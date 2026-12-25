@@ -88,19 +88,23 @@ public:
 
 		Internal::CmdDrawFrame* pFrame	= Internal::ConvertToCmdDrawFrame(&drawData, ImGuiMouseCursor_Arrow);
 		pFrame->mFrameIndex				= mFrameIndex++;
-		pFrame->mTotalVerticeCount		= mbFrameTotalValid ? pFrame->mTotalVerticeCount : 0;
-		pFrame->mTotalIndiceCount		= mbFrameTotalValid ? pFrame->mTotalIndiceCount : 0;
 		bool bSuccess					= false;
 		if( bCompressed && mpFramePrev )
 		{
 			Internal::CmdDrawFrame* pFramePacked = Internal::CompressCmdDrawFrame(mpFramePrev, pFrame);
 			pFramePacked->ToOffsets();
+			if( mpFrameModify ){
+				mpFrameModify(*pFramePacked);
+			}
 			bSuccess = Send(*pFramePacked);
 			Internal::netImguiDelete(pFramePacked);
 		}
 		else if( !bCompressed )
 		{
 			pFrame->ToOffsets();
+			if( mpFrameModify ){
+				mpFrameModify(*pFrame);
+			}
 			bSuccess = Send(*pFrame);
 			pFrame->ToPointers();
 		}
@@ -169,7 +173,7 @@ public:
 	std::vector<uint16_t>	mInputText;							// Every characters received
 	std::string				mClipboard;							// Last clipboard content received
 	uint64_t				mFrameIndex				= 0;		// Index given to the next frame
-	bool					mbFrameTotalValid		= true;		// When false, frames claim to have less vertices and indices than they do
+	void					(*mpFrameModify)(Internal::CmdDrawFrame&) = nullptr; // Corrupts the frames right before they are sent (still using offsets)
 
 private:
 	void ProcessCommand(Internal::CmdHeader* pCommand) override

@@ -265,7 +265,7 @@ void DataReceive(SocketInfo* pClientSocket, NetImgui::Internal::PendingCom& Pend
 		return;
 	}
 
-	size_t BytesToRead = PendingComRcv.pCommand->mSize - PendingComRcv.SizeCurrent;
+	size_t BytesToRead = PendingComRcv.GetSizeExpected() - PendingComRcv.SizeCurrent;
 	if (BytesToRead == 0) {
 		return; // Already fully received
 	}

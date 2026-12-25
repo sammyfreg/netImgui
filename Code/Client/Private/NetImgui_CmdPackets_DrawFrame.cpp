@@ -175,9 +175,10 @@ void CompressData(const ComDataType* pDataPrev, size_t dataSizePrev, const ComDa
 }
 
 //=================================================================================================
-// Unpack a delta data compressed stream
+// Unpack a delta data compressed stream.
+// Returns false when the received data would read or write out of bounds
 //=================================================================================================
-void DecompressData(const ComDataType* pDataPrev, size_t dataSizePrev, const ComDataType* pDataPack, size_t dataUnpackSize, ComDataType*& pCommandMemoryInOut)
+bool DecompressData(const ComDataType* pDataPrev, size_t dataSizePrev, const ComDataType* pDataPack, const ComDataType* pDataPackEnd, size_t dataUnpackSize, ComDataType*& pCommandMemoryInOut)
 {
 	const size_t elemCountPrev		= DivUp(dataSizePrev, ComDataSize);
 	const size_t elemCountUnpack	= DivUp(dataUnpackSize, ComDataSize);
@@ -186,14 +187,27 @@ void DecompressData(const ComDataType* pDataPrev, size_t dataSizePrev, const Com
 	if( pDataPrev ){
 		memcpy(pCommandMemoryInOut, pDataPrev, elemCountCopy * ComDataSize);
 	}
+	// Invalid data could skip elements without a previous value, never leave them uninitialized
+	memset(&pCommandMemoryInOut[elemCountCopy], 0, (elemCountUnpack - elemCountCopy) * ComDataSize);
 	while(pCommandMemoryInOut < pCommandMemoryEnd)
 	{
+		if( pDataPack >= pDataPackEnd ){
+			return false;
+		}
 		const uint32_t* pBlockInfo	= reinterpret_cast<const uint32_t*>(pDataPack++); // Add a new block info to output
+		if( pBlockInfo[0] > static_cast<size_t>(pCommandMemoryEnd - pCommandMemoryInOut) ){
+			return false;
+		}
 		pCommandMemoryInOut			+= pBlockInfo[0];
+		if( pBlockInfo[1] > static_cast<size_t>(pCommandMemoryEnd - pCommandMemoryInOut) ||
+			pBlockInfo[1] > static_cast<size_t>(pDataPackEnd - pDataPack) ){
+			return false;
+		}
 		memcpy(pCommandMemoryInOut, pDataPack, pBlockInfo[1] * sizeof(uint64_t));
 		pCommandMemoryInOut			+= pBlockInfo[1];
 		pDataPack					+= pBlockInfo[1];
 	}
+	return true;
 }
 
 //=================================================================================================
@@ -273,7 +287,8 @@ CmdDrawFrame* CompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const Cmd
 }
 
 //=================================================================================================
-// Rebuild a complete DrawFrame command, from the previous one and the received delta
+// Rebuild a complete DrawFrame command, from the previous one and the received delta.
+// Returns nullptr when the delta is invalid ('pDrawFramePacked' must be converted with 'ToPointersChecked')
 //=================================================================================================
 CmdDrawFrame* DecompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const CmdDrawFrame* pDrawFramePacked)
 {
@@ -286,7 +301,9 @@ CmdDrawFrame* DecompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const C
 	ComDataType* pDataOutput		= reinterpret_cast<ComDataType*>(&pDrawFrameNew[1]);
 	SetAndIncreaseDataPointer(pDrawFrameNew->mpDrawGroups, pDrawFrameNew->mDrawGroupCount * sizeof(ImguiDrawGroup), pDataOutput);
 
-	for(uint32_t n = 0; n < pDrawFrameNew->mDrawGroupCount; n++)
+	const ComDataType* pDataPackEnd	= reinterpret_cast<const ComDataType*>(pDrawFramePacked) + pDrawFramePacked->mSize / ComDataSize;
+	bool bValid						= true;
+	for(uint32_t n = 0; bValid && n < pDrawFrameNew->mDrawGroupCount; n++)
 	{
 		const ImguiDrawGroup& drawGroupPack	= pDrawFramePacked->mpDrawGroups[n];
 		ImguiDrawGroup& drawGroup			= pDrawFrameNew->mpDrawGroups[n];
@@ -308,19 +325,25 @@ CmdDrawFrame* DecompressCmdDrawFrame(const CmdDrawFrame* pDrawFramePrev, const C
 		}
 
 		drawGroup.mpIndices.SetComDataPtr(pDataOutput);
-		DecompressData(	pIndicePrev,							indiceSizePrev,
-						drawGroupPack.mpIndices.GetComData(),	drawGroupPack.mIndiceCount*static_cast<size_t>(drawGroupPack.mBytePerIndex),
-						pDataOutput);
+		bValid = DecompressData(			pIndicePrev,							indiceSizePrev,
+											drawGroupPack.mpIndices.GetComData(),	pDataPackEnd,
+											drawGroupPack.mIndiceCount*static_cast<size_t>(drawGroupPack.mBytePerIndex),
+											pDataOutput);
 
 		drawGroup.mpVertices.SetComDataPtr(pDataOutput);
-		DecompressData(	pVerticePrev,							verticeSizePrev,
-						drawGroupPack.mpVertices.GetComData(),	drawGroupPack.mVerticeCount*sizeof(ImguiVert),
-						pDataOutput);
+		bValid = bValid && DecompressData(	pVerticePrev,							verticeSizePrev,
+											drawGroupPack.mpVertices.GetComData(),	pDataPackEnd,
+											drawGroupPack.mVerticeCount*sizeof(ImguiVert),
+											pDataOutput);
 
 		drawGroup.mpDraws.SetComDataPtr(pDataOutput);
-		DecompressData(	pDrawsPrev,								drawSizePrev,
-						drawGroupPack.mpDraws.GetComData(),		drawGroupPack.mDrawCount*sizeof(ImguiDraw),
-						pDataOutput);
+		bValid = bValid && DecompressData(	pDrawsPrev,								drawSizePrev,
+											drawGroupPack.mpDraws.GetComData(),		pDataPackEnd,
+											drawGroupPack.mDrawCount*sizeof(ImguiDraw),
+											pDataOutput);
+	}
+	if( !bValid ){
+		netImguiDeleteSafe(pDrawFrameNew);
 	}
 	return pDrawFrameNew;
 }

@@ -140,7 +140,7 @@ struct Client
 	const NetImguiServer::App::ServerTexture*	mpBGTexture				= nullptr;					// Texture used by the background draw commands
 	NetImgui::Internal::Network::SocketInfo*	mpSocket				= nullptr;					//!< Socket used for communications
 	NetImgui::Internal::CmdBackground			mBGSettings;										//!< Settings for client background drawing settings
-	NetImgui::Internal::CmdPendingRead			mCmdPendingRead;									//!< Used to get info on the next incoming command from Client
+	NetImgui::Internal::CmdHeader				mCmdHeaderRcv;										//!< Used to get info on the next incoming command from Client
 	NetImgui::Internal::PendingCom				mPendingRcv;										//!< Data being currently received from Client
 	NetImgui::Internal::PendingCom				mPendingSend;										//!< Data being currently sent to Client
 	TexUpdateInfo								mTextureHistory[256]	= {};						//!< Keeps track of texture changes (for debug info)

@@ -98,4 +98,122 @@ CmdClipboard* CmdClipboard::Create(const char* clipboard)
 	return nullptr;
 }
 
+bool IsCmdSizeValid(const CmdHeader& header)
+{
+	const uint32_t size = header.mSize;
+	switch( header.mType )
+	{
+	case CmdHeader::eCommands::Input:		return size == sizeof(CmdInput);
+	case CmdHeader::eCommands::Background:	return size == sizeof(CmdBackground);
+	case CmdHeader::eCommands::ClientName:	return size == sizeof(CmdClientName);
+	case CmdHeader::eCommands::Texture:		return size >= sizeof(CmdTexture) && size <= kCmdSizeMax_Texture;
+	case CmdHeader::eCommands::DrawFrame:	return size >= sizeof(CmdDrawFrame) && size <= kCmdSizeMax_DrawFrame;
+	case CmdHeader::eCommands::Clipboard:	return size >= sizeof(CmdClipboard) && size <= kCmdSizeMax_Clipboard;
+	case CmdHeader::eCommands::Version:
+	case CmdHeader::eCommands::Count:		break;
+	}
+	return size >= sizeof(CmdHeader) && size <= kCmdSizeMax_Ignored;
+}
+
+// Convert an offset to a pointer, only when its data is aligned and entirely inside of the command
+// (after its fixed size members). Returns false when it isn't, leaving the offset as is
+template <typename TCmd, typename TType>
+inline bool ToPointerChecked(const TCmd& cmd, OffsetPointer<TType>& data, uint64_t dataSize)
+{
+	if( !data.IsOffset() || data.GetOff() > cmd.mSize ){
+		return false;
+	}
+	const uint64_t fieldPos	= static_cast<uint64_t>(reinterpret_cast<const uint8_t*>(&data) - reinterpret_cast<const uint8_t*>(&cmd));
+	const uint64_t dataPos	= fieldPos + data.GetOff();
+	if( dataPos < sizeof(TCmd) || dataPos > cmd.mSize || dataSize > cmd.mSize - dataPos || dataPos % ComDataSize != 0 ){
+		return false;
+	}
+	data.ToPointer();
+	return true;
+}
+
+bool CmdClipboard::ToPointersChecked()
+{
+	// Text must be inside the command and null terminated
+	return	mByteSize > 0 &&
+			ToPointerChecked(*this, mContentUTF8, mByteSize) &&
+			mContentUTF8[static_cast<size_t>(mByteSize-1)] == 0;
+}
+
+bool CmdTexture::ToPointersChecked()
+{
+	const uint64_t dataSize = mSize - sizeof(CmdTexture);
+	if( mStatus > eType::Destroy || !ToPointerChecked(*this, mpTextureData, dataSize) ){
+		return false;
+	}
+	if( mStatus == eType::Destroy ){
+		return true;
+	}
+
+	// Custom formats define their own data size
+	if( mFormat >= eTexFormat::kTexFmtCustom ){
+		return mFormat == eTexFormat::kTexFmtCustom;
+	}
+
+	// Data must have the exact size expected from the dimensions. Only an update can be empty.
+	// Pixel count is also limited, since the server converts every formats to RGBA
+	const uint64_t pixelCount	= static_cast<uint64_t>(mWidth) * mHeight;
+	const uint64_t lineSize		= GetTexture_BytePerLine(static_cast<eTexFormat>(mFormat), mWidth);
+	return	dataSize == lineSize * mHeight &&
+			pixelCount <= kTexturePixelMax &&
+			(pixelCount > 0 || mStatus == eType::Update);
+}
+
+bool CmdDrawFrame::ToPointersChecked()
+{
+	const bool bCompressed			= mCompressed != 0;
+	const uint64_t uncompressedSize	= bCompressed ? mUncompressedSize : mSize;
+	const uint64_t groupsSize		= static_cast<uint64_t>(mDrawGroupCount) * sizeof(ImguiDrawGroup);
+	if( uncompressedSize > kCmdSizeMax_DrawFrame || !ToPointerChecked(*this, mpDrawGroups, groupsSize) ){
+		return false;
+	}
+
+	uint64_t verticeCount(0), indiceCount(0), drawCount(0);
+	uint64_t sizeNeeded = sizeof(CmdDrawFrame) + RoundUp<uint64_t>(groupsSize, ComDataSize);
+	for(uint32_t i(0); i < mDrawGroupCount; ++i)
+	{
+		ImguiDrawGroup& group		= mpDrawGroups[i];
+		const uint64_t verticeSize	= RoundUp<uint64_t>(static_cast<uint64_t>(group.mVerticeCount) * sizeof(ImguiVert), ComDataSize);
+		const uint64_t indiceSize	= RoundUp<uint64_t>(static_cast<uint64_t>(group.mIndiceCount) * group.mBytePerIndex, ComDataSize);
+		const uint64_t drawSize		= static_cast<uint64_t>(group.mDrawCount) * sizeof(ImguiDraw);
+		// Size of compressed data streams is checked while uncompressing them
+		if( (group.mBytePerIndex != 2 && group.mBytePerIndex != 4) ||
+			!ToPointerChecked(*this, group.mpIndices,	bCompressed ? 0 : indiceSize) ||
+			!ToPointerChecked(*this, group.mpVertices,	bCompressed ? 0 : verticeSize) ||
+			!ToPointerChecked(*this, group.mpDraws,		bCompressed ? 0 : drawSize) )
+		{
+			return false;
+		}
+		verticeCount	+= group.mVerticeCount;
+		indiceCount		+= group.mIndiceCount;
+		drawCount		+= group.mDrawCount;
+		sizeNeeded		+= verticeSize + indiceSize + drawSize; // Can't overflow, group count is limited by the command size
+	}
+	return	sizeNeeded		<= uncompressedSize &&
+			verticeCount	== mTotalVerticeCount &&
+			indiceCount		== mTotalIndiceCount &&
+			drawCount		== mTotalDrawCount;
+}
+
+// Make sure that draws only use the vertices and indices of their group
+bool CmdDrawFrame::IsDrawsValid()const
+{
+	for(uint32_t i(0); i < mDrawGroupCount; ++i)
+	{
+		const ImguiDrawGroup& group = mpDrawGroups[i];
+		for(uint32_t drawIdx(0); drawIdx < group.mDrawCount; ++drawIdx)
+		{
+			const ImguiDraw& draw = group.mpDraws[drawIdx];
+			if( static_cast<uint64_t>(draw.mIdxOffset) + draw.mIdxCount > group.mIndiceCount || draw.mVtxOffset > group.mVerticeCount ){
+				return false;
+			}
+		}
+	}
+	return true;
+}
 }} // namespace NetImgui::Internal

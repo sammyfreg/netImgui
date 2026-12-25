@@ -1410,14 +1410,80 @@ void Test_InvalidClipboard()
 	CheckCommandRefused(client, [](){ return !GetServerClient().mPendingClipboardIn.IsNull(); });
 }
 
-// Frame with more vertices and indices than it claims
-void Test_InvalidFrame()
+// Largest texture supported by most graphics APIs is accepted, but nothing bigger
+void Test_TextureSizeLimit()
+{
+	Internal::CmdTexture cmdTexture; // Pixels are never accessed by the validation
+	cmdTexture.mFormat		= static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmtRGBA8);
+	cmdTexture.mWidth		= 16384;
+	cmdTexture.mHeight		= 16384;
+	cmdTexture.mSize		= static_cast<uint32_t>(sizeof(cmdTexture)) + 16384u*16384u*4u;
+	cmdTexture.mpTextureData.SetOff(sizeof(cmdTexture.mpTextureData));
+	CHECK(Internal::IsCmdSizeValid(cmdTexture) && cmdTexture.ToPointersChecked());
+
+	cmdTexture.mHeight		+= 1;
+	cmdTexture.mSize		+= 16384u*4u;
+	CHECK(!Internal::IsCmdSizeValid(cmdTexture));
+
+	// Small enough in this format, but converted to RGBA by the server
+	cmdTexture.mFormat		= static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmtA8);
+	cmdTexture.mSize		= static_cast<uint32_t>(sizeof(cmdTexture)) + 16384u*16385u;
+	cmdTexture.mpTextureData.SetOff(sizeof(cmdTexture.mpTextureData)); // Was converted by the previous check
+	CHECK(!cmdTexture.ToPointersChecked());
+}
+
+// Send a valid frame, followed by a corrupted one that must end the connection
+void InvalidFrame(void (*pFrameModify)(Internal::CmdDrawFrame&), bool bCompressed)
 {
 	FakeClient client;
 	InvalidStartup(client);
-	client.mbFrameTotalValid = false;
 	REQUIRE(client.SendFrame(kColorA));
-	CheckCommandRefused(client, [](){ return !GetServerClient().mPendingImguiDrawDataIn.IsNull(); });
+	REQUIRE(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
+	client.mpFrameModify = pFrameModify;
+	REQUIRE(client.SendFrame(kColorB, 0, bCompressed));
+	CheckCommandRefused(client, [](){ return !GetServerClient().mbIsReleased || !GetServerClient().mPendingImguiDrawDataIn.IsNull(); });
+}
+
+Internal::ImguiDrawGroup& GetFirstGroup(Internal::CmdDrawFrame& frame)
+{
+	return *reinterpret_cast<Internal::ImguiDrawGroup*>(&frame+1);
+}
+
+// Data located at the offset, for a frame that is about to be sent
+template <typename TData, typename TType>
+TData* GetOffsetData(Internal::OffsetPointer<TType>& data)
+{
+	return reinterpret_cast<TData*>(reinterpret_cast<uint8_t*>(&data) + data.GetOff());
+}
+
+// Frame with more vertices and indices than it claims
+void Test_InvalidFrame()
+{
+	InvalidFrame([](Internal::CmdDrawFrame& frame){ frame.mTotalVerticeCount = frame.mTotalIndiceCount = 0; }, false);
+}
+
+// Draw using more indices than there is in the frame
+void Test_InvalidFrameDraw()
+{
+	InvalidFrame([](Internal::CmdDrawFrame& frame){ GetOffsetData<Internal::ImguiDraw>(GetFirstGroup(frame).mpDraws)->mIdxCount = 1000; }, false);
+}
+
+// Data still inside of the command, but not aligned. Bound checks of the decompression rely on it
+void Test_InvalidFrameAlign()
+{
+	InvalidFrame([](Internal::CmdDrawFrame& frame){ GetFirstGroup(frame).mpVertices.SetOff(GetFirstGroup(frame).mpVertices.GetOff() + 2); }, false);
+}
+
+// Compressed block copying more data than there is in the command
+void Test_InvalidFrameDelta()
+{
+	InvalidFrame([](Internal::CmdDrawFrame& frame){ GetOffsetData<uint32_t>(GetFirstGroup(frame).mpIndices)[1] = 0xFFFFFFFF; }, true);
+}
+
+// Compressed block skipping past the end of the uncompressed data
+void Test_InvalidFrameDeltaSkip()
+{
+	InvalidFrame([](Internal::CmdDrawFrame& frame){ GetOffsetData<uint32_t>(GetFirstGroup(frame).mpIndices)[0] = 0xFFFFFFFF; }, true);
 }
 
 //=================================================================================================
@@ -1898,15 +1964,16 @@ const Test kTests[] =
 	{"InvalidCommand",				Test_InvalidCommand,				"",													kExit_Success},
 	{"InvalidHandshake",			Test_InvalidHandshake,				"",													kExit_Success},
 	{"InvalidHandshakeSize",		Test_InvalidHandshakeSize,			"Handshake written past the end of the variable",	kExit_Success},
-	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Check},
-	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Check},
-	{"InvalidTexture",				Test_InvalidTexture,				"Texture with missing pixels accepted",				kExit_Check},
-	{"InvalidClipboard",			Test_InvalidClipboard,				"Text outside of the command accepted",				kExit_Check},
-#if defined(_DEBUG)
-	{"InvalidFrame",				Test_InvalidFrame,					"Frame bigger than it claims accepted",				kExit_Assert},
-#else
-	{"InvalidFrame",				Test_InvalidFrame,					"Frame bigger than it claims accepted",				kExit_Crash},	// Asserts of the server code are disabled
-#endif
+	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Success},
+	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Success},
+	{"InvalidTexture",				Test_InvalidTexture,				"Texture with missing pixels accepted",				kExit_Success},
+	{"InvalidClipboard",			Test_InvalidClipboard,				"Text outside of the command accepted",				kExit_Success},
+	{"InvalidFrame",				Test_InvalidFrame,					"Frame bigger than it claims accepted",				kExit_Success},
+	{"InvalidFrameDraw",			Test_InvalidFrameDraw,				"Draw outside of its buffers accepted",				kExit_Success},
+	{"InvalidFrameAlign",			Test_InvalidFrameAlign,				"Unaligned frame data accepted",					kExit_Success},
+	{"InvalidFrameDelta",			Test_InvalidFrameDelta,				"Compressed data read out of bounds",				kExit_Success},
+	{"InvalidFrameDeltaSkip",		Test_InvalidFrameDeltaSkip,			"Compressed data written out of bounds",			kExit_Success},
+	{"TextureSizeLimit",			Test_TextureSizeLimit,				"",													kExit_Success},
 	{"EndToEndDisplay",				Test_EndToEndDisplay,				"",													kExit_Success},
 	{"EndToEndInput",				Test_EndToEndInput,					"",													kExit_Success},
 	{"EndToEndClipboard",			Test_EndToEndClipboard,				"",													kExit_Success},

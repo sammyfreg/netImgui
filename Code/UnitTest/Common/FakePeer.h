@@ -154,9 +154,9 @@ public:
 	{
 		while( mpSocket && Network::DataReceivePending(mpSocket) )
 		{
-			if( mPendingRcv.IsReady() ){
-				mCmdPendingRead			= Internal::CmdPendingRead();
-				mPendingRcv.pCommand	= &mCmdPendingRead;
+			if( mPendingRcv.IsIdle() ){
+				mCmdHeaderRcv			= Internal::CmdHeader();
+				mPendingRcv.pCommand	= &mCmdHeaderRcv;
 			}
 
 			Network::DataReceive(mpSocket, mPendingRcv);
@@ -166,10 +166,10 @@ public:
 			}
 
 			// Header received, make room for the entire command
-			if( mPendingRcv.pCommand == &mCmdPendingRead && mPendingRcv.SizeCurrent == sizeof(mCmdPendingRead) && mCmdPendingRead.mSize > sizeof(mCmdPendingRead) )
+			if( mPendingRcv.pCommand == &mCmdHeaderRcv && mPendingRcv.SizeCurrent == sizeof(mCmdHeaderRcv) && mCmdHeaderRcv.mSize > sizeof(mCmdHeaderRcv) )
 			{
-				auto pCommand			= reinterpret_cast<Internal::CmdPendingRead*>(Internal::netImguiSizedNew<uint8_t>(mCmdPendingRead.mSize));
-				*pCommand				= mCmdPendingRead;
+				auto pCommand			= reinterpret_cast<Internal::CmdHeader*>(Internal::netImguiSizedNew<uint8_t>(mCmdHeaderRcv.mSize));
+				*pCommand				= mCmdHeaderRcv;
 				mPendingRcv.pCommand	= pCommand;
 				mPendingRcv.bAutoFree	= true;
 			}
@@ -187,6 +187,7 @@ public:
 	}
 
 	uint32_t					mPort			= 0;	// Port listened on
+	uint8_t						mPadding[4]		= {};	// Keeps 'mCmdHeaderRcv' aligned to 8 bytes, on 32 and 64 bits
 
 protected:
 	virtual void ProcessCommand(Internal::CmdHeader* pCommand) = 0; // Must take ownership of the command
@@ -195,7 +196,7 @@ protected:
 	Network::SocketInfo*		mpSocketListen	= nullptr;
 
 private:
-	Internal::CmdPendingRead	mCmdPendingRead;
+	Internal::CmdHeader			mCmdHeaderRcv;
 	Internal::PendingCom		mPendingRcv;
 
 	FakePeer(const FakePeer&)		= delete;
