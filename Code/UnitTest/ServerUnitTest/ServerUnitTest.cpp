@@ -1897,7 +1897,7 @@ const Test kTests[] =
 	{"RenameLongNames",				Test_RenameLongNames,				"Long names cut off the window index",				kExit_Success},
 	{"PortChange",					Test_PortChange,					"Previous port still open after changing it",		kExit_Success},
 	{"InputLongText",				Test_InputLongText,					"Long text not sent intact",						kExit_Success},
-	{"ConfigReadOnly",				Test_ConfigReadOnly,				"Server settings missing from second file",			kExit_Check},
+	{"ConfigReadOnly",				Test_ConfigReadOnly,				"Server settings missing from second file",			kExit_Success},
 	{"BackgroundNoAlpha",			Test_BackgroundNoAlpha,				"Picture without alpha channel loaded wrong",		kExit_Check},
 };
 

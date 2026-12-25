@@ -275,6 +275,8 @@ void Client::SaveAll()
 	if( !localIsWritable || local2ndExist )
 	{
 		std::ofstream local2ndFile(GetConfigFilename(eConfigType::Local2nd));
+		local2ndIsWritable = local2ndFile.is_open();
+		local2ndFile.close();
 		SaveConfigFile(eConfigType::Local2nd, !localIsWritable && local2ndIsWritable);
 	}
 
@@ -289,7 +291,7 @@ void Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings
 	nlohmann::json configRoot;
 	configRoot[kConfigField_Version]	= eVersion::_Latest;
 	configRoot[kConfigField_Note]		= configFileType == eConfigType::Local	? "NetImgui Server's list of Clients (Using JSON format) Local File."
-										: configFileType == eConfigType::Local	? "NetImgui Server's list of Clients (Using JSON format) 2nd Local File."
+										: configFileType == eConfigType::Local2nd	? "NetImgui Server's list of Clients (Using JSON format) 2nd Local File."
 																				: "NetImgui Server's list of Clients (Using JSON format) Shared File.";
 	if( writeServerSettings ){
 		configRoot[kConfigField_ServerPort]					= Server::sPort;
