@@ -403,6 +403,7 @@ void NetworkConnectRequest_Receive()
 		// Open (and update when needed) listening socket
 		if (gListenSocket == nullptr || serverPort != NetImguiServer::Config::Server::sPort)
 		{
+			NetImgui::Internal::Network::Disconnect(gListenSocket.exchange(nullptr)); // Stop listening on the previous port
 			serverPort		= NetImguiServer::Config::Server::sPort;
 			gListenSocket	= NetImgui::Internal::Network::ListenStart(serverPort);
 			if( gListenSocket.load() == nullptr )
