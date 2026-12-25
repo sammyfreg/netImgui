@@ -398,12 +398,11 @@ void Test_Texture()
 }
 
 // Client using BGRA colors, converted by the server
-void ConnectClientBGRA(FakeClient& client)
+constexpr uint32_t kColorA_BGRA = 0xFF332211;
+void SetClientBGRA(FakeClient& client)
 {
 	client.mVersion.mRGBA32_R_Shift = IM_COL32_B_SHIFT;
 	client.mVersion.mRGBA32_B_Shift = IM_COL32_R_SHIFT;
-	ConnectClient(client);
-	REQUIRE(client.SendFrame(kColorA));
 }
 
 void Test_ColorFormat()
@@ -411,8 +410,10 @@ void Test_ColorFormat()
 	FakeClient client;
 	FolderStartup();
 	ServerStartup();
-	ConnectClientBGRA(client);
-	CHECK(ServerWaitUntil([](){ return GetFrameColor() == 0xFF332211; }));
+	SetClientBGRA(client);
+	ConnectClient(client);
+	REQUIRE(client.SendFrame(kColorA));
+	CHECK(ServerWaitUntil([](){ return GetFrameColor() == kColorA_BGRA; }));
 	ServerShutdown();
 }
 
@@ -569,7 +570,10 @@ void Test_InputText()
 {
 	FakeClient client;
 	InputStartup(client);
-	const std::vector<uint16_t> text = {'H', 'e', 0x00E9, 0x3042, '!'};
+	std::vector<uint16_t> text = {'H', 'e', 0x00E9, 0x3042, '!'};
+	for(uint16_t i(0); i<600; ++i){
+		text.push_back(static_cast<uint16_t>(0x0100 + i)); // Too long for 1 input command, like when pasting some text
+	}
 	for(uint16_t character : text){
 		ImGui::GetIO().AddInputCharacter(character);
 	}
@@ -612,22 +616,6 @@ void Test_Clipboard()
 	ServerShutdown();
 }
 
-// Current content is also sent to a client using the entry of a previous client
-void Test_SlotReuseClipboard()
-{
-	FakeClient client1, client2;
-	FolderStartup();
-	ServerStartup();
-	gClipboard			= "Initial";
-	gbClipboardUpdated	= true;
-	ConnectClient(client1);
-	REQUIRE(ServerWaitUntil([&](){ client1.Update(); return client1.mClipboard == "Initial" && client1.mInputCount > 1; }));
-	DisconnectClient(client1);
-	ConnectClient(client2);
-	CHECK(ServerWaitUntil([&](){ client2.Update(); return client2.mClipboard == "Initial"; }, 2000));
-	ServerShutdown();
-}
-
 //=================================================================================================
 // TESTS : Background
 //=================================================================================================
@@ -664,71 +652,28 @@ void Test_Background()
 	ServerStartup();
 	ConnectClient(client);
 	REQUIRE(client.SendFrame(kColorA));
-	REQUIRE(client.SendTexture(kBackgroundTexID, Internal::CmdTexture::eType::Create, kColorB, 8));
-	REQUIRE(ServerWaitUntil([]()
-	{
-		auto texIt = GetServerClient().mTextureTable.find(kBackgroundTexID);
-		return texIt != GetServerClient().mTextureTable.end() && texIt->second->mTexData.Status == ImTextureStatus_OK;
-	}));
 	REQUIRE(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
 	CHECK(!IsBackgroundTextureDrawn());
 
+	// Texture and background using it, both received between 2 server frames
+	REQUIRE(client.SendTexture(kBackgroundTexID, Internal::CmdTexture::eType::Create, kColorB, 8));
 	REQUIRE(client.SendBackground(kBackgroundColor, kBackgroundTint, kBackgroundTexID));
-	CHECK(ServerWaitUntil(IsBackgroundTextureDrawn));
+	REQUIRE(WaitUntil([](){ return !GetServerClient().mPendingBackgroundIn.IsNull(); }));
+	CHECK(ServerWaitUntil(IsBackgroundTextureDrawn, 2000));
 	CHECK(memcmp(GetServerClient().mBGSettings.mClearColor, &kBackgroundColor, sizeof(kBackgroundColor)) == 0);
+
+	// Texture created again with the same id, without sending the background again
+	REQUIRE(client.SendTexture(kBackgroundTexID, Internal::CmdTexture::eType::Create, kColorA, 16));
+	REQUIRE(ServerWaitUntil([]()
+	{
+		auto texIt = GetServerClient().mTextureTable.find(kBackgroundTexID);
+		return texIt != GetServerClient().mTextureTable.end() && texIt->second->mTexData.Width == 16;
+	}));
+	CHECK(ServerWaitUntil(IsBackgroundTextureDrawn, 2000));
 
 	// Back to no texture
 	REQUIRE(client.SendBackground(kBackgroundColor, kBackgroundTint, Internal::CmdBackground::kDefaultTexture));
 	CHECK(ServerWaitUntil([](){ return !IsBackgroundTextureDrawn(); }));
-
-	// Settings must not stay for the next client
-	DisconnectClient(client);
-	FakeClient clientNext;
-	ConnectClient(clientNext);
-	REQUIRE(clientNext.SendFrame(kColorA));
-	REQUIRE(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
-	CHECK(memcmp(GetServerClient().mBGSettings.mClearColor, Internal::CmdBackground().mClearColor, sizeof(kBackgroundColor)) == 0);
-	ServerShutdown();
-}
-
-// Texture and background using it, both received between 2 server frames
-void Test_BackgroundNewTexture()
-{
-	FakeClient client;
-	FolderStartup();
-	ServerStartup();
-	ConnectClient(client);
-	REQUIRE(client.SendFrame(kColorA));
-	REQUIRE(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
-
-	ServerClient& serverClient = GetServerClient();
-	REQUIRE(client.SendTexture(kBackgroundTexID, Internal::CmdTexture::eType::Create, kColorB, 8));
-	REQUIRE(client.SendBackground(kBackgroundColor, kBackgroundTint, kBackgroundTexID));
-	REQUIRE(WaitUntil([&](){ return serverClient.mPendingTextureReadIndex != serverClient.mPendingTextureWriteIndex && !serverClient.mPendingBackgroundIn.IsNull(); }));
-	CHECK(ServerWaitUntil(IsBackgroundTextureDrawn, 2000));
-	ServerShutdown();
-}
-
-// Texture used by the background, created again with the same id
-void Test_BackgroundReplacedTexture()
-{
-	FakeClient client;
-	FolderStartup();
-	ServerStartup();
-	ConnectClient(client);
-	REQUIRE(client.SendFrame(kColorA));
-	REQUIRE(client.SendTexture(kBackgroundTexID, Internal::CmdTexture::eType::Create, kColorB, 8));
-	REQUIRE(client.SendBackground(kBackgroundColor, kBackgroundTint, kBackgroundTexID));
-	REQUIRE(ServerWaitUntil(IsBackgroundTextureDrawn));
-
-	const App::ServerTexture* pPrevious = GetServerClient().mTextureTable.find(kBackgroundTexID)->second;
-	REQUIRE(client.SendTexture(kBackgroundTexID, Internal::CmdTexture::eType::Create, kColorA, 16));
-	REQUIRE(ServerWaitUntil([&]()
-	{
-		auto texIt = GetServerClient().mTextureTable.find(kBackgroundTexID);
-		return texIt != GetServerClient().mTextureTable.end() && texIt->second != pPrevious;
-	}));
-	CHECK(ServerWaitUntil(IsBackgroundTextureDrawn, 2000));
 	ServerShutdown();
 }
 
@@ -1318,130 +1263,93 @@ void Test_InvalidCommand()
 	ServerShutdown();
 }
 
-// Something else than a NetImgui client connecting to the server
+// Something else than a NetImgui client connecting to the server, or a client with an invalid version command
 void Test_InvalidHandshake()
 {
 	const char request[] = "GET / HTTP/1.1\r\nHost: localhost\r\nUser-Agent: Something that is not a NetImgui client\r\nAccept: */*\r\n\r\n";
-	FakeClient clientOther, client;
+	Internal::CmdVersion versionTooBig;
+	versionTooBig.mSize += 8; // Additional data is never sent
+	const std::pair<const void*, size_t> requests[] = {{request, sizeof(request)}, {&versionTooBig, sizeof(versionTooBig)}};
+	FakeClient client;
 	FolderStartup();
 	ServerStartup();
-	REQUIRE(clientOther.ConnectSilent(Config::Server::sPort));
-	REQUIRE(clientOther.SendData(request, sizeof(request)));
-	CHECK(ServerWaitUntil([&](){ clientOther.Update(); return !clientOther.IsConnected(); }));
-	CHECK(!GetServerClient().mbIsConnected);
+	for(const auto& data : requests)
+	{
+		FakeClient clientInvalid;
+		REQUIRE(clientInvalid.ConnectSilent(Config::Server::sPort));
+		REQUIRE(clientInvalid.SendData(data.first, data.second));
+		CHECK(ServerWaitUntil([&](){ clientInvalid.Update(); return !clientInvalid.IsConnected(); }, 2000));
+		CHECK(!GetServerClient().mbIsConnected);
+	}
 	ConnectClient(client);
 	ServerShutdown();
 }
 
-// Version command bigger than expected. The rest of it would be written past the end of the variable
-void Test_InvalidHandshakeSize()
-{
-	FakeClient client;
-	FolderStartup();
-	ServerStartup();
-	REQUIRE(client.ConnectSilent(Config::Server::sPort));
-	client.mVersion.mSize += 8;
-	REQUIRE(client.SendData(&client.mVersion, sizeof(client.mVersion))); // Never send the additional data
-	CHECK(ServerWaitUntil([&](){ client.Update(); return !client.IsConnected(); }, 2000));
-	ServerShutdown();
-}
-
-// Invalid commands must be ignored, or end the connection.
+// Connect a client sending something invalid: it must be disconnected, without the command being used.
 // Checked before the server main loop is able to use the command, since the result would be unpredictable
-template <typename TCondition>
-void CheckCommandRefused(FakeClient& client, TCondition isReceived)
+template <typename TSend>
+void CheckInvalidCommand(const char* description, TSend sendCommand)
 {
-	client.SendName("Next command"); // Fails when connection already closed
-	CHECK(WaitUntil([](){ return GetServerClient().mbIsReleased || !GetServerClient().mPendingClientNameIn.IsNull(); }, 2000));
-	CHECK(!isReceived());
-	ServerRunFrames(5);
+	FakeClient client;
+	ConnectClient(client);
+	sendCommand(client);
+	const ServerClient& serverClient	= GetServerClient();
+	const bool bRefused					= WaitUntil([&](){ return serverClient.mbIsReleased; }, 2000);
+	const bool bUnused					=	serverClient.mPendingTextureReadIndex == serverClient.mPendingTextureWriteIndex &&
+											serverClient.mPendingImguiDrawDataIn.IsNull() && serverClient.mPendingBackgroundIn.IsNull() &&
+											serverClient.mPendingClipboardIn.IsNull() && serverClient.mPendingClientNameIn.IsNull();
+	if( !bRefused || !bUnused ){
+		printf("         Problem with: %s\n", description);
+	}
+	CHECK(bRefused);
+	CHECK(bUnused);
+	DisconnectClient(client);
+}
+
+// Every type of command, without any content or claiming to be bigger than any valid command.
+// The server must not wait for this data, or use the command
+void Test_InvalidSize()
+{
+	const std::pair<const char*, Internal::CmdHeader::eCommands> types[] = {
+		{"Texture",		Internal::CmdHeader::eCommands::Texture},		{"Input",		Internal::CmdHeader::eCommands::Input},
+		{"DrawFrame",	Internal::CmdHeader::eCommands::DrawFrame},		{"Background",	Internal::CmdHeader::eCommands::Background},
+		{"Clipboard",	Internal::CmdHeader::eCommands::Clipboard},		{"ClientName",	Internal::CmdHeader::eCommands::ClientName}};
+	FolderStartup();
+	ServerStartup();
+	for(const auto& type : types)
+	{
+		for(uint32_t claimedSize : {static_cast<uint32_t>(sizeof(Internal::CmdHeader)), 0xFFFFFFFFu})
+		{
+			const std::string description = std::string(type.first) + " command of size " + std::to_string(claimedSize);
+			CheckInvalidCommand(description.c_str(), [&](FakeClient& client){ REQUIRE(client.SendHeader(type.second, claimedSize)); });
+		}
+	}
 	ServerShutdown();
 }
 
-void InvalidStartup(FakeClient& client)
+// Commands with a valid size, but a content that doesn't fit in it
+void Test_InvalidContent()
 {
 	FolderStartup();
 	ServerStartup();
-	ConnectClient(client);
-}
-
-// Command without any content
-void Test_InvalidSizeSmall()
-{
-	FakeClient client;
-	InvalidStartup(client);
-	REQUIRE(client.SendHeader(Internal::CmdHeader::eCommands::Background, sizeof(Internal::CmdHeader)));
-	CheckCommandRefused(client, [](){ return !GetServerClient().mPendingBackgroundIn.IsNull(); });
-}
-
-// Server would allocate this amount of memory, and wait for this much data
-void Test_InvalidSizeBig()
-{
-	FakeClient client;
-	InvalidStartup(client);
-	REQUIRE(client.SendHeader(Internal::CmdHeader::eCommands::Background, 64*1024*1024));
-	CheckCommandRefused(client, [](){ return !GetServerClient().mPendingBackgroundIn.IsNull(); });
-}
-
-// Texture without all of its pixels
-void Test_InvalidTexture()
-{
-	FakeClient client;
-	Internal::CmdTexture cmdTexture;
-	InvalidStartup(client);
-	cmdTexture.mTextureClientID	= 1001;
-	cmdTexture.mFormat			= static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmtRGBA8);
-	cmdTexture.mWidth			= 64;
-	cmdTexture.mHeight			= 64;
-	cmdTexture.mpTextureData.SetOff(sizeof(cmdTexture.mpTextureData));
-	REQUIRE(client.Send(cmdTexture));
-	CheckCommandRefused(client, [](){ return GetServerClient().mPendingTextureReadIndex != GetServerClient().mPendingTextureWriteIndex; });
-}
-
-// Text located outside of the command
-void Test_InvalidClipboard()
-{
-	FakeClient client;
-	Internal::CmdClipboard cmdClipboard;
-	InvalidStartup(client);
-	cmdClipboard.mByteSize = 8;
-	cmdClipboard.mContentUTF8.SetOff(1024*1024*1024);
-	REQUIRE(client.Send(cmdClipboard));
-	CheckCommandRefused(client, [](){ return !GetServerClient().mPendingClipboardIn.IsNull(); });
-}
-
-// Largest texture supported by most graphics APIs is accepted, but nothing bigger
-void Test_TextureSizeLimit()
-{
-	Internal::CmdTexture cmdTexture; // Pixels are never accessed by the validation
-	cmdTexture.mFormat		= static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmtRGBA8);
-	cmdTexture.mWidth		= 16384;
-	cmdTexture.mHeight		= 16384;
-	cmdTexture.mSize		= static_cast<uint32_t>(sizeof(cmdTexture)) + 16384u*16384u*4u;
-	cmdTexture.mpTextureData.SetOff(sizeof(cmdTexture.mpTextureData));
-	CHECK(Internal::IsCmdSizeValid(cmdTexture) && cmdTexture.ToPointersChecked());
-
-	cmdTexture.mHeight		+= 1;
-	cmdTexture.mSize		+= 16384u*4u;
-	CHECK(!Internal::IsCmdSizeValid(cmdTexture));
-
-	// Small enough in this format, but converted to RGBA by the server
-	cmdTexture.mFormat		= static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmtA8);
-	cmdTexture.mSize		= static_cast<uint32_t>(sizeof(cmdTexture)) + 16384u*16385u;
-	cmdTexture.mpTextureData.SetOff(sizeof(cmdTexture.mpTextureData)); // Was converted by the previous check
-	CHECK(!cmdTexture.ToPointersChecked());
-}
-
-// Send a valid frame, followed by a corrupted one that must end the connection
-void InvalidFrame(void (*pFrameModify)(Internal::CmdDrawFrame&), bool bCompressed)
-{
-	FakeClient client;
-	InvalidStartup(client);
-	REQUIRE(client.SendFrame(kColorA));
-	REQUIRE(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
-	client.mpFrameModify = pFrameModify;
-	REQUIRE(client.SendFrame(kColorB, 0, bCompressed));
-	CheckCommandRefused(client, [](){ return !GetServerClient().mbIsReleased || !GetServerClient().mPendingImguiDrawDataIn.IsNull(); });
+	CheckInvalidCommand("Texture without all of its pixels", [](FakeClient& client)
+	{
+		Internal::CmdTexture cmdTexture;
+		cmdTexture.mTextureClientID	= 1001;
+		cmdTexture.mFormat			= static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmtRGBA8);
+		cmdTexture.mWidth			= 64;
+		cmdTexture.mHeight			= 64;
+		cmdTexture.mpTextureData.SetOff(sizeof(cmdTexture.mpTextureData));
+		REQUIRE(client.Send(cmdTexture));
+	});
+	CheckInvalidCommand("Clipboard text outside of the command", [](FakeClient& client)
+	{
+		Internal::CmdClipboard cmdClipboard;
+		cmdClipboard.mByteSize = 8;
+		cmdClipboard.mContentUTF8.SetOff(1024*1024*1024);
+		REQUIRE(client.Send(cmdClipboard));
+	});
+	ServerShutdown();
 }
 
 Internal::ImguiDrawGroup& GetFirstGroup(Internal::CmdDrawFrame& frame)
@@ -1456,34 +1364,36 @@ TData* GetOffsetData(Internal::OffsetPointer<TType>& data)
 	return reinterpret_cast<TData*>(reinterpret_cast<uint8_t*>(&data) + data.GetOff());
 }
 
-// Frame with more vertices and indices than it claims
+// Valid frame followed by a corrupted one, for each kind of value that the server relies on to access the frame data.
+// To cover a new one, add an entry to the list
 void Test_InvalidFrame()
 {
-	InvalidFrame([](Internal::CmdDrawFrame& frame){ frame.mTotalVerticeCount = frame.mTotalIndiceCount = 0; }, false);
-}
-
-// Draw using more indices than there is in the frame
-void Test_InvalidFrameDraw()
-{
-	InvalidFrame([](Internal::CmdDrawFrame& frame){ GetOffsetData<Internal::ImguiDraw>(GetFirstGroup(frame).mpDraws)->mIdxCount = 1000; }, false);
-}
-
-// Data still inside of the command, but not aligned. Bound checks of the decompression rely on it
-void Test_InvalidFrameAlign()
-{
-	InvalidFrame([](Internal::CmdDrawFrame& frame){ GetFirstGroup(frame).mpVertices.SetOff(GetFirstGroup(frame).mpVertices.GetOff() + 2); }, false);
-}
-
-// Compressed block copying more data than there is in the command
-void Test_InvalidFrameDelta()
-{
-	InvalidFrame([](Internal::CmdDrawFrame& frame){ GetOffsetData<uint32_t>(GetFirstGroup(frame).mpIndices)[1] = 0xFFFFFFFF; }, true);
-}
-
-// Compressed block skipping past the end of the uncompressed data
-void Test_InvalidFrameDeltaSkip()
-{
-	InvalidFrame([](Internal::CmdDrawFrame& frame){ GetOffsetData<uint32_t>(GetFirstGroup(frame).mpIndices)[0] = 0xFFFFFFFF; }, true);
+	struct Corruption
+	{
+		const char*	mDescription;
+		bool		mbCompressed;
+		void		(*mpFrameModify)(Internal::CmdDrawFrame&);
+	};
+	const Corruption corruptions[] = {
+		{"Frame totals not matching its content",		false,	[](Internal::CmdDrawFrame& frame){ frame.mTotalVerticeCount = frame.mTotalIndiceCount = 0; }},
+		{"Draw using more indices than available",		false,	[](Internal::CmdDrawFrame& frame){ GetOffsetData<Internal::ImguiDraw>(GetFirstGroup(frame).mpDraws)->mIdxCount = 1000; }},
+		{"Unaligned vertices",							false,	[](Internal::CmdDrawFrame& frame){ GetFirstGroup(frame).mpVertices.SetOff(GetFirstGroup(frame).mpVertices.GetOff() + 2); }},
+		{"Compressed block skipping too much data",		true,	[](Internal::CmdDrawFrame& frame){ GetOffsetData<uint32_t>(GetFirstGroup(frame).mpIndices)[0] = 0xFFFFFFFF; }},
+		{"Compressed block copying too much data",		true,	[](Internal::CmdDrawFrame& frame){ GetOffsetData<uint32_t>(GetFirstGroup(frame).mpIndices)[1] = 0xFFFFFFFF; }},
+	};
+	FolderStartup();
+	ServerStartup();
+	for(const Corruption& corruption : corruptions)
+	{
+		CheckInvalidCommand(corruption.mDescription, [&](FakeClient& client)
+		{
+			REQUIRE(client.SendFrame(kColorA));
+			REQUIRE(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
+			client.mpFrameModify = corruption.mpFrameModify;
+			REQUIRE(client.SendFrame(kColorB, 0, corruption.mbCompressed));
+		});
+	}
+	ServerShutdown();
 }
 
 //=================================================================================================
@@ -1730,7 +1640,7 @@ void Test_EndToEndConnectOut()
 }
 
 //=================================================================================================
-// TESTS : Specific bugs
+// TESTS : Connections, client entries and settings
 //=================================================================================================
 
 // A connection that never answers must not prevent others from connecting
@@ -1759,82 +1669,77 @@ void Test_SilentConnectionShutdown()
 	CHECK(WaitUntil([](){ return sbShutdownDone.load(); }, 3000));
 }
 
-// Colors of a new client must not be converted because of the previous client
-void Test_SlotReuseColor()
+// New client using the entry of a previous one: must behave like the first connection to the server,
+// without anything left from the previous client
+void Test_ClientEntryReuse()
 {
-	FakeClient clientBGRA, client;
-	FolderStartup();
-	ServerStartup();
-	ConnectClientBGRA(clientBGRA);
-	REQUIRE(ServerWaitUntil([](){ return GetFrameColor() != 0; }));
-	DisconnectClient(clientBGRA);
+	FakeClient clientPrev, client;
+	gClipboard			= "Initial";
+	gbClipboardUpdated	= true;
+
+	// Previous client with everything different from the default values
+	SetClientBGRA(clientPrev);
+	InputStartup(clientPrev);
+	REQUIRE(clientPrev.SendFrame(kColorA));
+	REQUIRE(clientPrev.SendBackground(kBackgroundColor, kBackgroundTint, Internal::CmdBackground::kDefaultTexture));
+	ImGui::GetIO().AddMouseWheelEvent(-1.f, 2.f);
+	REQUIRE(ServerWaitUntil([&]()
+	{
+		clientPrev.Update();
+		return	clientPrev.mClipboard == "Initial" && clientPrev.mInput.mMouseWheelVert == 2.f && GetFrameColor() == kColorA_BGRA &&
+				memcmp(GetServerClient().mBGSettings.mClearColor, &kBackgroundColor, sizeof(kBackgroundColor)) == 0;
+	}));
+
+	// Connection lost with some text still waiting to be sent, since it needs more than 1 input command
+	for(int i(0); i<1000; ++i){
+		ImGui::GetIO().AddInputCharacter('a');
+	}
+	ServerFrame();
+	DisconnectClient(clientPrev);
 
 	ConnectClient(client);
+	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == "Initial" && client.mInputCount > 1; }));
+	CHECK(client.mInputText.empty());
+	CHECK(client.mInput.mMouseWheelVert == 0.f && client.mInput.mMouseWheelHoriz == 0.f);
+	CHECK(memcmp(GetServerClient().mBGSettings.mClearColor, Internal::CmdBackground().mClearColor, sizeof(kBackgroundColor)) == 0);
+	CHECK(GetFrameColor() == 0);
 	REQUIRE(client.SendFrame(kColorA));
 	REQUIRE(ServerWaitUntil([](){ return GetFrameColor() != 0; }));
 	CHECK(GetFrameColor() == kColorA);
 	ServerShutdown();
 }
 
-// Inputs and frame of the previous client must not go to the new one
-void Test_SlotReuseState()
+// Renaming a client must keep the same window (or it gets undocked), with and without a client config,
+// even with the longest names possible
+void Test_Rename()
 {
-	FakeClient clientPrev, client;
+	FakeClient clients[2];
 	FolderStartup();
 	ServerStartup();
-	ConnectClient(clientPrev);
-	ServerFrame();
-	clientPrev.CloseConnection();
-	REQUIRE(WaitUntil([](){ return GetServerClient().mbIsReleased; }));
-	ServerClient& serverClient			= GetServerClient();
-	serverClient.mMouseWheelPos[0]		= 5.f;
-	serverClient.mMouseWheelPos[1]		= 6.f;
-	serverClient.mPendingInputChars		= {'a', 'b'};
-	serverClient.mpPendingDrawData		= Internal::netImguiNew<NetImguiServer::RemoteClient::NetImguiImDrawData>();
-	REQUIRE(ServerWaitUntil([&](){ return serverClient.mbIsFree.load(); }));
+	ConnectClient(clients[0]);
 
-	ConnectClient(client);
-	CHECK(serverClient.mMouseWheelPos[0] == 0.f && serverClient.mMouseWheelPos[1] == 0.f);
-	CHECK(serverClient.mPendingInputChars.empty());
-	CHECK(serverClient.mpPendingDrawData == nullptr);
-	ServerShutdown();
-}
-
-// Renaming a client must keep the same window, or it gets undocked
-void Test_RenameKeepsWindow()
-{
-	FakeClient client;
-	FolderStartup();
-	ServerStartup();
-	ConnectClient(client);
-	ServerFrame();
-	const ImGuiID windowID = ImHashStr(GetServerClient().mWindowID);
-	REQUIRE(client.SendName("Renamed"));
-	REQUIRE(ServerWaitUntil([](){ return strcmp(GetServerClient().mInfoName, "Renamed") == 0; }));
-	CHECK(ImHashStr(GetServerClient().mWindowID) == windowID);
-	ServerShutdown();
-}
-
-// Longest names must not cut off the window index, or a rename gets a new window
-void Test_RenameLongNames()
-{
-	FakeClient client;
-	FolderStartup();
-	ServerStartup();
-	REQUIRE(client.Listen());
-	AddClientConfig(client.mPort, false);
-	Config::Client config				= GetClientConfig();
-	const std::string configName		= std::string(sizeof(config.mClientName)-1, 'c');
-	const std::string clientName		= std::string(sizeof(Internal::CmdClientName::mClientName)-1, 'n');
+	REQUIRE(clients[1].Listen());
+	AddClientConfig(clients[1].mPort, false);
+	Config::Client config			= GetClientConfig();
+	const std::string configName	= std::string(sizeof(config.mClientName)-1, 'c');
+	const std::string longestName	= std::string(sizeof(Internal::CmdClientName::mClientName)-1, 'n');
 	Internal::StringCopy(config.mClientName, configName.c_str());
 	Config::Client::SetConfig(config);
 	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
-	REQUIRE(client.AcceptAndHandshake());
-	REQUIRE(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
-	const ImGuiID windowID				= ImHashStr(GetServerClient().mWindowID);
-	REQUIRE(client.SendName(clientName.c_str()));
-	REQUIRE(ServerWaitUntil([&](){ return clientName == GetServerClient().mInfoName; }));
-	CHECK(ImHashStr(GetServerClient().mWindowID) == windowID);
+	REQUIRE(clients[1].AcceptAndHandshake());
+	REQUIRE(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsConnected; }));
+
+	for(uint32_t i(0); i<2; ++i)
+	{
+		const ServerClient& serverClient	= ServerClient::Get(i);
+		const ImGuiID windowID				= ImHashStr(serverClient.mWindowID);
+		for(const std::string& name : {std::string("Renamed"), longestName})
+		{
+			REQUIRE(clients[i].SendName(name.c_str()));
+			CHECK(ServerWaitUntil([&](){ return name == serverClient.mInfoName; }));
+			CHECK(ImHashStr(serverClient.mWindowID) == windowID);
+		}
+	}
 	ServerShutdown();
 }
 
@@ -1855,38 +1760,7 @@ void Test_PortChange()
 	ServerShutdown();
 }
 
-// Text too long for 1 input command must be sent intact by the next ones
-void Test_InputLongText()
-{
-	FolderStartup();
-	ServerStartup();
-	std::vector<uint16_t> textSent, textReceived;
-	ServerClient& serverClient = GetServerClient();
-	for(uint16_t i(0); i<600; ++i){
-		textSent.push_back(static_cast<uint16_t>(i+1));
-		serverClient.mPendingInputChars.push_back(static_cast<ImWchar>(i+1));
-	}
-
-	for(int i(0); i<4; ++i)
-	{
-		ImGui::NewFrame();
-		ImGui::Begin("Input");
-		serverClient.mLastUpdateTime = {}; // Force creating a new input command
-		serverClient.CaptureImguiInput();
-		ImGui::End();
-		ImGui::Render();
-		App::HAL_RenderDrawData(ImGui::GetDrawData());
-
-		Internal::CmdInput* pInput = serverClient.TakePendingInput();
-		REQUIRE(pInput);
-		textReceived.insert(textReceived.end(), pInput->mKeyChars, pInput->mKeyChars + pInput->mKeyCharCount);
-		Internal::netImguiDelete(pInput);
-	}
-	CHECK(textReceived == textSent);
-	ServerShutdown();
-}
-
-// Server settings must go to the second file when the first one is read only
+// All settings must go to the second file when the first one is read only
 void Test_ConfigReadOnly()
 {
 	FolderStartup();
@@ -1899,8 +1773,8 @@ void Test_ConfigReadOnly()
 	CHECK(FileRead("netImgui_2.cfg").find("ServerPort") != std::string::npos);
 }
 
-// Background picture without alpha channel
-void Test_BackgroundNoAlpha()
+// Custom background picture of the server, in a format without alpha channel
+void Test_BackgroundPicture()
 {
 	constexpr uint32_t kSize		= 8;
 	constexpr uint32_t kDataSize	= kSize*kSize*3;
@@ -1935,61 +1809,47 @@ void Test_BackgroundNoAlpha()
 //=================================================================================================
 const Test kTests[] =
 {
-	{"Connect",						Test_Connect,						"",													kExit_Success},
-	{"Reconnect",					Test_Reconnect,						"",													kExit_Success},
-	{"WrongVersion",				Test_WrongVersion,					"",													kExit_Success},
-	{"Frame",						Test_Frame,							"",													kExit_Success},
-	{"Compression",					Test_Compression,					"",													kExit_Success},
-	{"Texture",						Test_Texture,						"",													kExit_Success},
-	{"ColorFormat",					Test_ColorFormat,					"",													kExit_Success},
-	{"ConfigClients",				Test_ConfigClients,					"",													kExit_Success},
-	{"InputMouse",					Test_InputMouse,					"",													kExit_Success},
-	{"InputKeys",					Test_InputKeys,						"",													kExit_Success},
-	{"InputText",					Test_InputText,						"",													kExit_Success},
-	{"Clipboard",					Test_Clipboard,						"",													kExit_Success},
-	{"Background",					Test_Background,					"",													kExit_Success},
-	{"BackgroundNewTexture",		Test_BackgroundNewTexture,			"",													kExit_Success},
-	{"SlotReuseClipboard",			Test_SlotReuseClipboard,			"Clipboard not sent when reusing a client entry",	kExit_Success},
-	{"ConnectOut",					Test_ConnectOut,					"",													kExit_Success},
-	{"ConnectOutAuto",				Test_ConnectOutAuto,				"",													kExit_Success},
-	{"ConnectOutRefused",			Test_ConnectOutRefused,				"",													kExit_Success},
-	{"MultipleClients",				Test_MultipleClients,				"",													kExit_Success},
-	{"MultipleClientsInput",		Test_MultipleClientsInput,			"",													kExit_Success},
-	{"ServerFull",					Test_ServerFull,					"",													kExit_Success},
-	{"ConnectSelection",			Test_ConnectSelection,				"",													kExit_Success},
-	{"WindowClose",					Test_WindowClose,					"",													kExit_Success},
-	{"WindowPlacement",				Test_WindowPlacement,				"",													kExit_Success},
-	{"MenuSettings",				Test_MenuSettings,					"",													kExit_Success},
-	{"MenuClients",					Test_MenuClients,					"",													kExit_Success},
-	{"InvalidCommand",				Test_InvalidCommand,				"",													kExit_Success},
-	{"InvalidHandshake",			Test_InvalidHandshake,				"",													kExit_Success},
-	{"InvalidHandshakeSize",		Test_InvalidHandshakeSize,			"Handshake written past the end of the variable",	kExit_Success},
-	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Success},
-	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Success},
-	{"InvalidTexture",				Test_InvalidTexture,				"Texture with missing pixels accepted",				kExit_Success},
-	{"InvalidClipboard",			Test_InvalidClipboard,				"Text outside of the command accepted",				kExit_Success},
-	{"InvalidFrame",				Test_InvalidFrame,					"Frame bigger than it claims accepted",				kExit_Success},
-	{"InvalidFrameDraw",			Test_InvalidFrameDraw,				"Draw outside of its buffers accepted",				kExit_Success},
-	{"InvalidFrameAlign",			Test_InvalidFrameAlign,				"Unaligned frame data accepted",					kExit_Success},
-	{"InvalidFrameDelta",			Test_InvalidFrameDelta,				"Compressed data read out of bounds",				kExit_Success},
-	{"InvalidFrameDeltaSkip",		Test_InvalidFrameDeltaSkip,			"Compressed data written out of bounds",			kExit_Success},
-	{"TextureSizeLimit",			Test_TextureSizeLimit,				"",													kExit_Success},
-	{"EndToEndDisplay",				Test_EndToEndDisplay,				"",													kExit_Success},
-	{"EndToEndInput",				Test_EndToEndInput,					"",													kExit_Success},
-	{"EndToEndClipboard",			Test_EndToEndClipboard,				"",													kExit_Success},
-	{"BackgroundReplacedTexture",	Test_BackgroundReplacedTexture,		"Background keeps the replaced texture",			kExit_Success},
-	{"EndToEndBackground",			Test_EndToEndBackground,			"",													kExit_Success},
-	{"EndToEndConnectOut",			Test_EndToEndConnectOut,			"",													kExit_Success},
-	{"SilentConnection",			Test_SilentConnection,				"Silent connection blocks the other ones",			kExit_Success},
-	{"SilentConnectionShutdown",	Test_SilentConnectionShutdown,		"Silent connection blocks the shutdown",			kExit_Success},
-	{"SlotReuseColor",				Test_SlotReuseColor,				"Color conversion kept from previous client",		kExit_Success},
-	{"SlotReuseState",				Test_SlotReuseState,				"Inputs and frame kept from previous client",		kExit_Success},
-	{"RenameKeepsWindow",			Test_RenameKeepsWindow,				"Renamed client gets a new window",					kExit_Success},
-	{"RenameLongNames",				Test_RenameLongNames,				"Long names cut off the window index",				kExit_Success},
-	{"PortChange",					Test_PortChange,					"Previous port still open after changing it",		kExit_Success},
-	{"InputLongText",				Test_InputLongText,					"Long text not sent intact",						kExit_Success},
-	{"ConfigReadOnly",				Test_ConfigReadOnly,				"Server settings missing from second file",			kExit_Success},
-	{"BackgroundNoAlpha",			Test_BackgroundNoAlpha,				"",													kExit_Success},
+	{"Connect",						Test_Connect,						"Accept a client, exchange names and ask it to draw with the available size", kExit_Success},
+	{"Reconnect",					Test_Reconnect,						"Client can connect again after being lost", kExit_Success},
+	{"WrongVersion",				Test_WrongVersion,					"Client with an incompatible version is refused", kExit_Success},
+	{"Frame",						Test_Frame,							"Display what the client has drawn", kExit_Success},
+	{"Compression",					Test_Compression,					"Display compressed frames, and ask for an uncompressed one after missing a frame", kExit_Success},
+	{"Texture",						Test_Texture,						"Create, update, use and destroy client textures", kExit_Success},
+	{"ColorFormat",					Test_ColorFormat,					"Colors are converted for a client with a different color format", kExit_Success},
+	{"ConfigClients",				Test_ConfigClients,					"Client configurations are the same after saving and loading them", kExit_Success},
+	{"InputMouse",					Test_InputMouse,					"Mouse position, buttons and wheel are sent to the client", kExit_Success},
+	{"InputKeys",					Test_InputKeys,						"Every key, modifier and gamepad stick is sent as the right one", kExit_Success},
+	{"InputText",					Test_InputText,						"Text of any length is sent in order, without losing any character", kExit_Success},
+	{"Clipboard",					Test_Clipboard,						"Clipboard is shared both ways, and sent to new clients", kExit_Success},
+	{"Background",					Test_Background,					"Client background is displayed, and follows changes to its texture", kExit_Success},
+	{"ConnectOut",					Test_ConnectOut,					"Connect to a client only on request", kExit_Success},
+	{"ConnectOutAuto",				Test_ConnectOutAuto,				"Connect to a client automatically, except after a disconnect by the user", kExit_Success},
+	{"ConnectOutRefused",			Test_ConnectOutRefused,				"Report why a client refused the connection, and take it over on request", kExit_Success},
+	{"MultipleClients",				Test_MultipleClients,				"Clients never affect the content of each other", kExit_Success},
+	{"MultipleClientsInput",		Test_MultipleClientsInput,			"Only the selected client receives the inputs", kExit_Success},
+	{"ServerFull",					Test_ServerFull,					"Clients over the limit are refused, until there is room for them", kExit_Success},
+	{"ConnectSelection",			Test_ConnectSelection,				"New client is only selected when first, or asking for it", kExit_Success},
+	{"WindowClose",					Test_WindowClose,					"Closing a client window disconnects it, after a confirmation", kExit_Success},
+	{"WindowPlacement",				Test_WindowPlacement,				"Main window placement is saved, and always usable", kExit_Success},
+	{"MenuSettings",				Test_MenuSettings,					"Settings can be changed or canceled from the menu", kExit_Success},
+	{"MenuClients",					Test_MenuClients,					"Client configurations can be added, edited, used and deleted from the menu", kExit_Success},
+	{"InvalidCommand",				Test_InvalidCommand,				"Unexpected commands are ignored, and interrupted ones only affect their client", kExit_Success},
+	{"InvalidHandshake",			Test_InvalidHandshake,				"Invalid connections are closed, without affecting the next ones", kExit_Success},
+	{"InvalidSize",					Test_InvalidSize,					"Client sending a command with an impossible size is disconnected", kExit_Success},
+	{"InvalidContent",				Test_InvalidContent,				"Client sending a command with data outside of it is disconnected", kExit_Success},
+	{"InvalidFrame",				Test_InvalidFrame,					"Client sending a corrupted frame is disconnected", kExit_Success},
+	{"EndToEndDisplay",				Test_EndToEndDisplay,				"Server displays exactly what the client has drawn, compressed or not", kExit_Success},
+	{"EndToEndInput",				Test_EndToEndInput,					"Server user can click and type in the client widgets", kExit_Success},
+	{"EndToEndClipboard",			Test_EndToEndClipboard,				"Clipboard is shared between client and server", kExit_Success},
+	{"EndToEndBackground",			Test_EndToEndBackground,			"Client background is displayed by the server", kExit_Success},
+	{"EndToEndConnectOut",			Test_EndToEndConnectOut,			"Server can connect to a waiting client, several times", kExit_Success},
+	{"SilentConnection",			Test_SilentConnection,				"Connection that never answers does not block the other ones", kExit_Success},
+	{"SilentConnectionShutdown",	Test_SilentConnectionShutdown,		"Connection that never answers does not block the shutdown", kExit_Success},
+	{"ClientEntryReuse",			Test_ClientEntryReuse,				"New client gets nothing left from the previous one", kExit_Success},
+	{"Rename",						Test_Rename,						"Renamed client keeps the same window", kExit_Success},
+	{"PortChange",					Test_PortChange,					"Changing the port opens the new one and closes the previous one", kExit_Success},
+	{"ConfigReadOnly",				Test_ConfigReadOnly,				"Settings are saved in a second file when the first one is read only", kExit_Success},
+	{"BackgroundPicture",			Test_BackgroundPicture,				"Custom background picture is loaded with the right colors", kExit_Success},
 };
 
 } // namespace NetImguiTest

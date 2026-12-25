@@ -4,12 +4,12 @@
 //! @Name		: NetImgui
 //=================================================================================================
 //! @author		: Sammy Fatnassi
-//! @date		: 2026/12/23
-//! @version	: v1.13.5
+//! @date		: 2026/12/25
+//! @version	: v1.13.6
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.5"	// Many PRs from 'dracine-ubisoft' integrated to engine, with API additions
-#define NETIMGUI_VERSION_NUM	11305
+#define NETIMGUI_VERSION		"1.13.6"	// Fixed a lot of small bugs and safety issues
+#define NETIMGUI_VERSION_NUM	11306
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include

@@ -15,6 +15,9 @@
 // ADDING A TEST:	Write a function, and add it to 'kTests' at the end of the program source file.
 //					- REQUIRE:	Something needed by the test, but that isn't what is being tested
 //					- CHECK:	What the test is really about
+//					Test a behavior that must always be true, through the same path as a real program when
+//					possible, instead of the details of 1 bug. When fixing a bug, first try to extend the
+//					test already covering that feature. The description says what the test makes sure of.
 //
 // KNOWN BUGS:		A test for a bug not fixed yet is added with the way it is expected to fail.
 //					That failure is reported, without failing the run. Once the bug is fixed, the run
@@ -59,8 +62,8 @@ struct Test
 {
 	const char*	mName;
 	void		(*mFunction)();
-	const char*	mBug;		// Short description of the bug covered by this test (empty when none)
-	eExitCode	mExpected;	// 'kExit_Success', or how the test fails until the bug is fixed
+	const char*	mDescription;	// Behavior that this test makes sure of
+	eExitCode	mExpected;		// 'kExit_Success', or how the test fails until a known bug is fixed
 };
 
 constexpr int kTestTimeoutSec = 30;
@@ -169,7 +172,7 @@ int RunAllTests(const Test (&tests)[TCount], const char* programPath, const char
 	#if defined(_WIN32)
 		command				= "\"" + command + "\""; // 'cmd.exe' removes the first and last quotes
 	#endif
-		printf("[ RUN  ] %s%s%s\n", test.mName, test.mBug[0] ? " - Covers bug: " : "", test.mBug);
+		printf("[ RUN  ] %s: %s\n", test.mName, test.mDescription);
 		fflush(stdout);
 		const int result	= system(command.c_str());
 	#if defined(_WIN32)
@@ -183,11 +186,11 @@ int RunAllTests(const Test (&tests)[TCount], const char* programPath, const char
 			countPassed++;
 		}
 		else if( exitCode == kExit_Success ){
-			printf("[ FAIL ] %s: Bug seems fixed (%s). Change this test to 'kExit_Success' in 'kTests'\n", test.mName, test.mBug);
+			printf("[ FAIL ] %s: Known bug seems fixed. Change this test to 'kExit_Success' in 'kTests'\n", test.mName);
 			countFailed++;
 		}
 		else if( exitCode == test.mExpected ){
-			printf("[KNOWN ] %s: Bug not fixed yet (%s)\n", test.mName, test.mBug);
+			printf("[KNOWN ] %s: Bug not fixed yet\n", test.mName);
 			countKnown++;
 		}
 		else{

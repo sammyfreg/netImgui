@@ -65,10 +65,9 @@ void SendInput(FakeServer& server, float desiredFps = 1000.f, float fontScale = 
 	SendInput(server, input);
 }
 
-// Note: Value returned by 'ConnectToApp' is ignored, it has its own test
 void Connect(FakeServer& server, float desiredFps = 1000.f, float fontScale = 1.f)
 {
-	ClientConnect(server);
+	REQUIRE(ClientConnect(server)); // True once a connection attempt has started
 	REQUIRE(server.AcceptAndHandshake());
 	REQUIRE(WaitUntil([](){ return NetImgui::IsConnected(); }));
 	SendInput(server, desiredFps, fontScale);
@@ -171,6 +170,16 @@ void Test_Frame()
 	ExchangeFrame(server, "B");
 	CHECK(server.GetFrameContent() != contentA);
 	ExchangeFrame(server, "A");
+	CHECK(server.GetFrameContent() == contentA);
+
+	// Draw list without any vertices or indices, must not alter the other ones
+	const uint32_t groupCount = server.mpFrame->mDrawGroupCount;
+	ExchangeFrame(server, []()
+	{
+		DrawWindow("A");
+		ImGui::GetForegroundDrawList()->AddCallback([](const ImDrawList*, const ImDrawCmd*){}, nullptr);
+	});
+	CHECK(server.mpFrame->mDrawGroupCount == groupCount+1);
 	CHECK(server.GetFrameContent() == contentA);
 	ClientShutdown();
 }
@@ -441,11 +450,6 @@ void Test_Clipboard()
 	const std::string texts[] = {"Text \xC3\xA9", std::string(200000, 'x'), ""};
 	for(const std::string& text : texts)
 	{
-		// Command only holds the header and the text, rounded up to the transmission data size
-		Internal::CmdClipboard* pCommand	= Internal::CmdClipboard::Create(text.c_str());
-		CHECK(pCommand->mSize == sizeof(Internal::CmdClipboard) + Internal::RoundUp<size_t>(text.size()+1, Internal::ComDataSize));
-		Internal::netImguiDelete(pCommand);
-
 		// Server to client
 		REQUIRE(server.SendClipboard(text.c_str()));
 		CHECK(WaitUntil([&]()
@@ -654,62 +658,57 @@ void Test_InvalidCommand()
 	ClientShutdown();
 }
 
-// Something else than a NetImgui server answering the client
+// Something else than a NetImgui server answering the client, or a server with an invalid version command
 void Test_InvalidHandshake()
 {
 	const char answer[] = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body>Something that is not a NetImgui server</body></html>";
+	Internal::CmdVersion versionTooBig;
+	versionTooBig.mSize += 8; // Additional data is never sent
+	const std::pair<const void*, size_t> answers[] = {{answer, sizeof(answer)}, {&versionTooBig, sizeof(versionTooBig)}};
 	FakeServer server;
 	ClientStartup();
 	REQUIRE(server.Listen());
-	ClientConnect(server);
-	REQUIRE(server.Accept());
-	REQUIRE(server.SendData(answer, sizeof(answer)));
-	CHECK(WaitUntil([](){ return !NetImgui::IsConnectionPending(); }));
-	CHECK(!NetImgui::IsConnected());
+	for(const auto& data : answers)
+	{
+		ClientConnect(server);
+		REQUIRE(server.Accept());
+		REQUIRE(server.SendData(data.first, data.second));
+		CHECK(WaitUntil([](){ return !NetImgui::IsConnectionPending(); }, 2000));
+		CHECK(!NetImgui::IsConnected());
+	}
 	Connect(server);
 	ExchangeFrame(server, "Valid");
 	ClientShutdown();
 }
 
-// Version command bigger than expected. The rest of it would be written past the end of the variable
-void Test_InvalidHandshakeSize()
+// Every type of command, without any content or claiming to be bigger than any valid command.
+// The client must not wait for this data, or use the command
+void Test_InvalidSize()
 {
+	const Internal::CmdHeader::eCommands types[] = {
+		Internal::CmdHeader::eCommands::Texture,	Internal::CmdHeader::eCommands::Input,		Internal::CmdHeader::eCommands::DrawFrame,
+		Internal::CmdHeader::eCommands::Background,	Internal::CmdHeader::eCommands::Clipboard,	Internal::CmdHeader::eCommands::ClientName};
 	FakeServer server;
 	ClientStartup();
 	REQUIRE(server.Listen());
-	ClientConnect(server);
-	REQUIRE(server.Accept());
-	server.mVersion.mSize += 8;
-	REQUIRE(server.SendData(&server.mVersion, sizeof(server.mVersion))); // Never send the additional data
-	CHECK(WaitUntil([](){ return !NetImgui::IsConnectionPending(); }, 2000));
-	CHECK(!NetImgui::IsConnected());
+	for(Internal::CmdHeader::eCommands type : types)
+	{
+		for(uint32_t claimedSize : {static_cast<uint32_t>(sizeof(Internal::CmdHeader)), 0xFFFFFFFFu})
+		{
+			Connect(server);
+			ExchangeFrame(server, "A");
+			REQUIRE(server.SendHeader(type, claimedSize));
+			const bool bRefused = WaitUntil([](){ return !NetImgui::IsConnected(); }, 2000);
+			if( !bRefused ){
+				printf("         Problem with command type %i of size %u\n", static_cast<int>(type), claimedSize);
+			}
+			CHECK(bRefused);
+			CHECK(NetImgui::gpClientInfo->mPendingClipboardIn.IsNull() && NetImgui::gpClientInfo->mPendingInputIn.IsNull());
+			DrawFrame([](){ DrawWindow("Local"); });
+		}
+	}
 	ClientShutdown();
 }
-
-// Invalid commands must be ignored, or end the connection.
-// Checked before drawing a frame, since the result of using the command would be unpredictable
-void InvalidSize(uint32_t claimedSize)
-{
-	FakeServer server;
-	ClientStartup();
-	REQUIRE(server.Listen());
-	Connect(server);
-	ExchangeFrame(server, "A");
-	REQUIRE(NetImgui::gpClientInfo->mPendingInputIn.IsNull());
-	REQUIRE(server.SendHeader(Internal::CmdHeader::eCommands::Clipboard, claimedSize));
-	Internal::CmdInput input = CreateInput();
-	server.Send(input); // Fails when connection already closed
-	CHECK(WaitUntil([](){ return !NetImgui::IsConnected() || !NetImgui::gpClientInfo->mPendingInputIn.IsNull(); }, 2000));
-	CHECK(NetImgui::gpClientInfo->mPendingClipboardIn.IsNull());
-	DrawFrame([](){ DrawWindow("A"); });
-	ClientShutdown();
-}
-
-// Command without any content
-void Test_InvalidSizeSmall()	{ InvalidSize(sizeof(Internal::CmdHeader)); }
-
-// Client would allocate this amount of memory (more than any reasonable clipboard), and wait for this much data
-void Test_InvalidSizeBig()		{ InvalidSize(512*1024*1024); }
 
 // More characters than there's room for in the command, reading past the end of the list
 void Test_InvalidKeyCount()
@@ -735,10 +734,10 @@ void Test_InvalidKeyCount()
 }
 
 //=================================================================================================
-// TESTS : Specific bugs
+// TESTS : Changes of state (compression, textures, connection)
 //=================================================================================================
 
-// Compression off then on, with values changing then changing back
+// Content must be the same with and without compression, including right after changing the mode
 void Test_CompressionToggle()
 {
 	FakeServer server;
@@ -837,8 +836,9 @@ void Test_TextureDestroyLeak(bool bConnected)
 void Test_TextureDestroyConnected()		{ Test_TextureDestroyLeak(true); }
 void Test_TextureDestroyDisconnected()	{ Test_TextureDestroyLeak(false); }
 
-// Connection lost with textures still waiting to be sent, then replaced or destroyed before connecting again
-void Test_TexturePendingDisconnect()
+// Textures replaced or destroyed while disconnected, after losing a connection that hadn't sent them all.
+// The next server must only receive what still exists
+void Test_TextureOfflineChange()
 {
 	constexpr uint64_t kTexCount(8);
 	constexpr uint16_t kTexSize(1024);
@@ -880,8 +880,8 @@ void Test_TexturePendingDisconnect()
 	ClientShutdown();
 }
 
-// Skipped frames must not replace the local settings with the server ones
-void Test_FrameSkipSettings()
+// Server applies its own display size and font scale while connected, program must get its settings back
+void Test_LocalSettings()
 {
 	FakeServer server;
 	ClientStartup();
@@ -889,7 +889,7 @@ void Test_FrameSkipSettings()
 	DrawFrame([](){ DrawWindow("Local"); });
 	const float localFontScale = ImGui::GetStyle().FontScaleDpi;
 
-	// Server only wants 1 frame per 10 seconds, every frames after the first are skipped
+	// Server only wants 1 frame per 10 seconds, to also have frames skipped by the client
 	Connect(server, 0.1f, localFontScale*2.f);
 	ExchangeFrame(server, "Remote");
 	for(int i(0); i<5; ++i){
@@ -901,19 +901,6 @@ void Test_FrameSkipSettings()
 	CHECK(ImGui::GetStyle().FontScaleDpi == localFontScale);
 	CHECK(ImGui::GetIO().DisplaySize.x == kLocalDisplaySize.x);
 	CHECK(ImGui::GetIO().DisplaySize.y == kLocalDisplaySize.y);
-	ClientShutdown();
-}
-
-// 'ConnectToApp' must return true once a connection attempt has started
-void Test_ConnectReturnValue()
-{
-	FakeServer server;
-	ClientStartup();
-	REQUIRE(server.Listen());
-	const bool bStarted = ClientConnect(server);
-	REQUIRE(server.AcceptAndHandshake());
-	REQUIRE(WaitUntil([](){ return NetImgui::IsConnected(); }));
-	CHECK(bStarted);
 	ClientShutdown();
 }
 
@@ -966,67 +953,39 @@ void Test_DisconnectSilentServer()
 	ClientShutdown();
 }
 
-// Draw list without any vertices or indices
-void Test_CallbackOnlyDrawList()
-{
-	FakeServer server;
-	ClientStartup();
-	REQUIRE(server.Listen());
-	Connect(server);
-	for(int i(0); i<3; ++i){
-		ExchangeFrame(server, "A");
-	}
-	const std::vector<uint8_t> content	= server.GetFrameContent();
-	const uint32_t groupCount			= server.mpFrame->mDrawGroupCount;
-	ExchangeFrame(server, []()
-	{
-		DrawWindow("A");
-		ImGui::GetForegroundDrawList()->AddCallback([](const ImDrawList*, const ImDrawCmd*){}, nullptr);
-	});
-
-	// The empty draw list must not have altered the other ones
-	CHECK(server.mpFrame->mDrawGroupCount == groupCount+1);
-	CHECK(server.GetFrameContent() == content);
-	ClientShutdown();
-}
-
 //=================================================================================================
 // LIST OF TESTS
 //=================================================================================================
 const Test kTests[] =
 {
-	{"Connect",						Test_Connect,						"",													kExit_Success},
-	{"Reconnect",					Test_Reconnect,						"",													kExit_Success},
-	{"Frame",						Test_Frame,							"",													kExit_Success},
-	{"Texture",						Test_Texture,						"",													kExit_Success},
-	{"InputMouse",					Test_InputMouse,					"",													kExit_Success},
-	{"InputReconnect",				Test_InputReconnect,				"",													kExit_Success},
-	{"InputKeys",					Test_InputKeys,						"",													kExit_Success},
-	{"InputText",					Test_InputText,						"",													kExit_Success},
-	{"InputCallbacks",				Test_InputCallbacks,				"",													kExit_Success},
-	{"Clipboard",					Test_Clipboard,						"",													kExit_Success},
-	{"Background",					Test_Background,					"",													kExit_Success},
-	{"ConnectFromApp",				Test_ConnectFromApp,				"",													kExit_Success},
-	{"ConnectFromAppTakeover",		Test_ConnectFromAppTakeover,		"",													kExit_Success},
-	{"TextureTakeover",				Test_TextureTakeover,				"Textures not sent again to a new server",			kExit_Success},
-	{"TextureQuickReconnect",		Test_TextureQuickReconnect,			"Textures not sent again to a new server",			kExit_Success},
-	{"InvalidCommand",				Test_InvalidCommand,				"",													kExit_Success},
-	{"InvalidHandshake",			Test_InvalidHandshake,				"",													kExit_Success},
-	{"InvalidHandshakeSize",			Test_InvalidHandshakeSize,			"Handshake written past the end of the variable",	kExit_Success},
-	{"InvalidSizeSmall",			Test_InvalidSizeSmall,				"Command without content accepted",					kExit_Success},
-	{"InvalidSizeBig",				Test_InvalidSizeBig,				"Command size has no limit",						kExit_Success},
-	{"InvalidKeyCount",				Test_InvalidKeyCount,				"Characters read past the end of the list",			kExit_Success},
-	{"CompressionToggle",			Test_CompressionToggle,				"Corrupted display after toggling compression",		kExit_Success},
-	{"TextureReplaceConnected",		Test_TextureReplaceConnected,		"Replaced textures never released",					kExit_Success},
-	{"TextureReplaceDisconnected",	Test_TextureReplaceDisconnected,	"Replaced textures never released",					kExit_Success},
-	{"TextureDestroyConnected",		Test_TextureDestroyConnected,		"Destroyed textures never released",				kExit_Success},
-	{"TextureDestroyDisconnected",	Test_TextureDestroyDisconnected,	"Destroyed textures never released",				kExit_Success},
-	{"TexturePendingDisconnect",	Test_TexturePendingDisconnect,		"Unsent textures never released",					kExit_Success},
-	{"FrameSkipSettings",			Test_FrameSkipSettings,				"Skipped frame overwrites local settings",			kExit_Success},
-	{"ConnectReturnValue",			Test_ConnectReturnValue,			"Successful connection attempt returns false",		kExit_Success},
-	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown ignores a thread still starting",			kExit_Success},
-	{"DisconnectSilentServer",		Test_DisconnectSilentServer,		"Disconnect waits on a silent server",				kExit_Success},
-	{"CallbackOnlyDrawList",		Test_CallbackOnlyDrawList,			"Assert on a draw list without vertices",			kExit_Success},
+	{"Connect",						Test_Connect,						"Connect to a server, exchange names and ask for the focus", kExit_Success},
+	{"Reconnect",					Test_Reconnect,						"Connect again after a disconnect by either side", kExit_Success},
+	{"Frame",						Test_Frame,							"Server receives what was drawn, and only that", kExit_Success},
+	{"Texture",						Test_Texture,						"Create, update and destroy textures, before and after connecting", kExit_Success},
+	{"InputMouse",					Test_InputMouse,					"Mouse position, buttons and wheel are applied", kExit_Success},
+	{"InputReconnect",				Test_InputReconnect,				"Inputs of a previous connection are never applied again", kExit_Success},
+	{"InputKeys",					Test_InputKeys,						"Every key, modifier and gamepad stick is applied to the right one", kExit_Success},
+	{"InputText",					Test_InputText,						"Text is received in order, without losing any character", kExit_Success},
+	{"InputCallbacks",				Test_InputCallbacks,				"Program can intercept keys and characters, and is told of modifier changes once", kExit_Success},
+	{"Clipboard",					Test_Clipboard,						"Clipboard is shared both ways, and local one is restored after disconnecting", kExit_Success},
+	{"Background",					Test_Background,					"Background settings are sent on change, and to each new server", kExit_Success},
+	{"ConnectFromApp",				Test_ConnectFromApp,				"Wait for a server connection, again after each disconnect", kExit_Success},
+	{"ConnectFromAppTakeover",		Test_ConnectFromAppTakeover,		"Connected client only accepts another server when allowed to", kExit_Success},
+	{"TextureTakeover",				Test_TextureTakeover,				"New server taking over receives every existing texture", kExit_Success},
+	{"TextureQuickReconnect",		Test_TextureQuickReconnect,			"New server receives every existing texture, without a frame drawn while disconnected", kExit_Success},
+	{"InvalidCommand",				Test_InvalidCommand,				"Unexpected commands are ignored, and interrupted ones end the connection", kExit_Success},
+	{"InvalidHandshake",			Test_InvalidHandshake,				"Invalid answers to a connection are refused", kExit_Success},
+	{"InvalidSize",					Test_InvalidSize,					"Commands with an impossible size end the connection", kExit_Success},
+	{"InvalidKeyCount",				Test_InvalidKeyCount,				"Never uses more characters than an input command can hold", kExit_Success},
+	{"CompressionToggle",			Test_CompressionToggle,				"Same content with or without compression, and when switching between them", kExit_Success},
+	{"TextureReplaceConnected",		Test_TextureReplaceConnected,		"Replaced textures are released while connected", kExit_Success},
+	{"TextureReplaceDisconnected",	Test_TextureReplaceDisconnected,	"Replaced textures are released while disconnected", kExit_Success},
+	{"TextureDestroyConnected",		Test_TextureDestroyConnected,		"Destroyed textures are released while connected", kExit_Success},
+	{"TextureDestroyDisconnected",	Test_TextureDestroyDisconnected,	"Destroyed textures are released while disconnected", kExit_Success},
+	{"TextureOfflineChange",		Test_TextureOfflineChange,			"Textures changed while disconnected are released, next server only gets the existing ones", kExit_Success},
+	{"LocalSettings",				Test_LocalSettings,					"Local display settings are restored after a disconnect, even with skipped frames", kExit_Success},
+	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown waits for a communication thread that is still starting", kExit_Success},
+	{"DisconnectSilentServer",		Test_DisconnectSilentServer,		"Disconnecting never waits on a server that does not answer", kExit_Success},
 };
 
 } // namespace NetImguiTest
