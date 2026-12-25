@@ -260,6 +260,39 @@ void Test_InputMouse()
 	ClientShutdown();
 }
 
+// Wheel totals restart with each connection, they must not be compared to the previous ones
+void Test_InputReconnect()
+{
+	FakeServer server;
+	InputStartup(server);
+	const ImGuiIO& io			= ImGui::GetIO();
+	Internal::CmdInput input	= CreateInput();
+	input.mMouseWheelVert		= 10.f;
+	input.mMouseWheelHoriz		= -10.f;
+	SetKeyDown(input, Internal::CmdInput::ImGuiKey_A);
+	SendInput(server, input);
+	DrawFrame([](){});
+
+	NetImgui::Disconnect();
+	DrawFrame([](){});
+	ClientConnect(server);
+	REQUIRE(server.AcceptAndHandshake());
+	REQUIRE(WaitUntil([](){ return NetImgui::IsConnected(); }));
+
+	// No input received from the new connection yet, the previous one must not be applied again
+	DrawFrame([&](){ CHECK(io.MouseWheel == 0.f && io.MouseWheelH == 0.f); });
+
+	input						= CreateInput();
+	input.mMouseWheelVert		= 1.f;
+	SendInput(server, input);
+	DrawFrame([&]()
+	{
+		CHECK(io.MouseWheel == 1.f && io.MouseWheelH == 0.f);
+		CHECK(!ImGui::IsKeyDown(ImGuiKey_A)); // Key held when disconnecting is released
+	});
+	ClientShutdown();
+}
+
 // Each key has a unique combination of being up/down over the 8 passes, detecting any key mixup
 void Test_InputKeys()
 {
@@ -957,6 +990,7 @@ const Test kTests[] =
 	{"Frame",						Test_Frame,							"",													kExit_Success},
 	{"Texture",						Test_Texture,						"",													kExit_Success},
 	{"InputMouse",					Test_InputMouse,					"",													kExit_Success},
+	{"InputReconnect",				Test_InputReconnect,				"",													kExit_Success},
 	{"InputKeys",					Test_InputKeys,						"",													kExit_Success},
 	{"InputKeyOem102",				Test_InputKeyOem102,				"Oem102 key not received",							kExit_Check},
 	{"InputText",					Test_InputText,						"",													kExit_Success},

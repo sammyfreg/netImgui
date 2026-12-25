@@ -472,6 +472,7 @@ bool Communications_Initialize(ClientInfo& client)
 
 		StringCopy(client.mServerName, cmdVersionRcv.mClientName);
 		client.mPendingClientNameOut.Free();									// Handshake already sent the current name
+		client.mPendingInputIn.Free();											// Unprocessed input of the previous connection
 		client.mBGSettingSent.mTextureId	= client.mBGSetting.mTextureId-1u;	// Force sending the Background settings (by making different than current settings)
 		client.mFrameIndex					= 0;
 		client.mClientTextureIDNext			= 0;
@@ -694,6 +695,12 @@ void ClientInfo::ContextOverride()
 
 	// Fetched before sending anything, so a connection replaced while in this function is detected on next frame
 	mContextOverrideEpoch = mConnectionEpochActive;
+
+	// Server wheel totals restart with each connection, and the last input of the previous one must not be applied again.
+	// Key and button states are kept, to release the ones that were held when disconnecting.
+	netImguiDeleteSafe(mpCmdInputPending);
+	mPreviousInputState.mMouseWheelVertPrev		= 0.f;
+	mPreviousInputState.mMouseWheelHorizPrev	= 0.f;
 
 	// Keep a copy of original settings of this context
 	mSavedContextValues.Save(mpContext);
