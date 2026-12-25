@@ -86,8 +86,9 @@ CmdClipboard* CmdClipboard::Create(const char* clipboard)
 	{
 		size_t clipboardByteSize(0);
 		while(clipboard[clipboardByteSize++] != 0);
-		size_t totalDataCount			= sizeof(CmdClipboard) + DivUp<size_t>(clipboardByteSize, ComDataSize);
+		size_t totalDataCount			= DivUp<size_t>(sizeof(CmdClipboard), ComDataSize) + DivUp<size_t>(clipboardByteSize, ComDataSize);
 		auto pNewClipboard				= NetImgui::Internal::netImguiSizedNew<CmdClipboard>(totalDataCount*ComDataSize);
+		reinterpret_cast<ComDataType*>(pNewClipboard)[totalDataCount-1] = 0; // Avoid sending uninitialized padding bytes after the text
 		pNewClipboard->mSize			= static_cast<uint32_t>(totalDataCount*ComDataSize);
 		pNewClipboard->mByteSize		= static_cast<uint64_t>(clipboardByteSize);
 		pNewClipboard->mContentUTF8.SetPtr(reinterpret_cast<char*>(&pNewClipboard[1]));

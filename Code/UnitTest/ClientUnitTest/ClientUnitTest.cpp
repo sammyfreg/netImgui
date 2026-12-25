@@ -441,6 +441,11 @@ void Test_Clipboard()
 	const std::string texts[] = {"Text \xC3\xA9", std::string(200000, 'x'), ""};
 	for(const std::string& text : texts)
 	{
+		// Command only holds the header and the text, rounded up to the transmission data size
+		Internal::CmdClipboard* pCommand	= Internal::CmdClipboard::Create(text.c_str());
+		CHECK(pCommand->mSize == sizeof(Internal::CmdClipboard) + Internal::RoundUp<size_t>(text.size()+1, Internal::ComDataSize));
+		Internal::netImguiDelete(pCommand);
+
 		// Server to client
 		REQUIRE(server.SendClipboard(text.c_str()));
 		CHECK(WaitUntil([&]()
