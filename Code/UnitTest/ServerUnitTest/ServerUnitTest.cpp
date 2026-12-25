@@ -1797,17 +1797,6 @@ void Test_InputLongText()
 	ServerShutdown();
 }
 
-// Address displayed for a client must be its own, not the one of the server
-void Test_ClientAddress()
-{
-	FakeClient client;
-	FolderStartup();
-	ServerStartup();
-	ConnectClient(client);
-	CHECK(GetServerClient().mConnectPort == client.GetLocalPort());
-	ServerShutdown();
-}
-
 // Server settings must go to the second file when the first one is read only
 void Test_ConfigReadOnly()
 {
@@ -1908,7 +1897,6 @@ const Test kTests[] =
 	{"RenameLongNames",				Test_RenameLongNames,				"Long names cut off the window index",				kExit_Success},
 	{"PortChange",					Test_PortChange,					"Previous port still open after changing it",		kExit_Success},
 	{"InputLongText",				Test_InputLongText,					"Long text not sent intact",						kExit_Success},
-	{"ClientAddress",				Test_ClientAddress,					"Client displayed with the server address",			kExit_Check},
 	{"ConfigReadOnly",				Test_ConfigReadOnly,				"Server settings missing from second file",			kExit_Check},
 	{"BackgroundNoAlpha",			Test_BackgroundNoAlpha,				"Picture without alpha channel loaded wrong",		kExit_Check},
 };

@@ -161,7 +161,7 @@ bool HAL_GetSocketInfo(NetImgui::Internal::Network::SocketInfo* pClientSocket, c
 	sockaddr socketAdr;
 	int sizeSocket(sizeof(sockaddr));
 	SOCKET* pClientSocketWin = reinterpret_cast<SOCKET*>(pClientSocket);
-	if( getsockname(*pClientSocketWin, &socketAdr, &sizeSocket) == 0 )
+	if( getpeername(*pClientSocketWin, &socketAdr, &sizeSocket) == 0 )
 	{
 		char zPortBuffer[32];
 		if( getnameinfo(&socketAdr, sizeSocket, pOutHostname, static_cast<DWORD>(HostNameLen), zPortBuffer, sizeof(zPortBuffer), NI_NUMERICSERV) == 0 )

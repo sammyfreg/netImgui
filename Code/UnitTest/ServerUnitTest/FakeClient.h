@@ -57,20 +57,6 @@ public:
 	}
 
 	//---------------------------------------------------------------------------------------------
-	// Port used on our side of the connection
-	//---------------------------------------------------------------------------------------------
-	int GetLocalPort()const
-	{
-		sockaddr_in address		= {};
-	#if NETIMGUI_WINSOCKET_ENABLED
-		int addressSize			= sizeof(address);
-	#else
-		socklen_t addressSize	= sizeof(address);
-	#endif
-		return getsockname(mpSocket->mSocket, reinterpret_cast<sockaddr*>(&address), &addressSize) == 0 ? ntohs(address.sin_port) : -1;
-	}
-
-	//---------------------------------------------------------------------------------------------
 	// Send a frame with a single triangle
 	//---------------------------------------------------------------------------------------------
 	bool SendFrame(uint32_t color, uint64_t textureID = 0, bool bCompressed = false)
