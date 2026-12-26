@@ -114,6 +114,23 @@ void ClientInfoTooltip(const RemoteClient::Client& Client)
 }
 
 //=================================================================================================
+// Open a modal popup on top of other windows, centered in the current viewport when it appears.
+// Returns true when the popup content should be drawn, followed by 'ImGui::EndPopup()'
+//=================================================================================================
+bool BeginCenteredPopup(const char* title, bool* pOpen)
+{
+	ImGuiWindowClass windowClass;
+	windowClass.ViewportFlagsOverrideSet	= ImGuiViewportFlags_TopMost;
+	ImGui::SetNextWindowClass(&windowClass);
+
+	// Pivot of (0.5,0.5) centers the popup, even the first time when its size is not yet known
+	const ImVec2 center						= ImGui::GetWindowViewport()->GetCenter();
+	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	ImGui::OpenPopup(title);
+	return ImGui::BeginPopupModal(title, pOpen, ImGuiWindowFlags_AlwaysAutoResize);
+}
+
+//=================================================================================================
 // When a Remote Client request is made, first makes sure to confirm with user
 //=================================================================================================
 void Popup_ConfirmDisconnect()
@@ -123,20 +140,8 @@ void Popup_ConfirmDisconnect()
 	{
 		RemoteClient::Client& client			= RemoteClient::Client::Get(gPopup_ConfirmDisconnect_ClientIdx);
 		bool wantExit							= ImGui::IsKeyPressed(ImGuiKey_Escape);
-		static ImVec2 sPopupSize				= ImVec2(250.f,200.f);
 
-		ImGuiWindowClass windowClass;
-		windowClass.ViewportFlagsOverrideSet	= ImGuiViewportFlags_TopMost;
-		ImGui::SetNextWindowClass(&windowClass);
-
-		ImGuiViewport* pViewport				= ImGui::GetWindowViewport();
-		ImVec2 popupPos							= pViewport->Pos;
-		popupPos.x								+= pViewport->Size.x/2.f - sPopupSize.x/2.f;
-		popupPos.y								+= pViewport->Size.y/2.f - sPopupSize.y/2.f;
-		ImGui::SetNextWindowPos(popupPos, ImGuiCond_Appearing);
-
-		ImGui::OpenPopup("Confirmation##DEL");
-		if (ImGui::BeginPopupModal("Confirmation##DEL", &pendingDisconnectOpen, ImGuiWindowFlags_AlwaysAutoResize))
+		if (BeginCenteredPopup("Confirmation##DEL", &pendingDisconnectOpen))
 		{
 			ImGui::NewLine();
 			ImGui::TextUnformatted("Are you certain you want to disconnect\nfrom this client configuration ?");
@@ -163,7 +168,6 @@ void Popup_ConfirmDisconnect()
 				pendingDisconnectOpen		= false;
 				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(client.mClientConfigID, true);
 			}
-			sPopupSize = ImGui::GetWindowSize();
 			ImGui::EndPopup();
 		}
 	}
@@ -180,18 +184,7 @@ void Popup_AboutNetImgui()
 {
 	if( gPopup_AboutNetImgui_Show )
 	{
-		static ImVec2 sPopupSize				= ImVec2(250.f,200.f);
-		ImGuiWindowClass windowClass;
-		windowClass.ViewportFlagsOverrideSet = ImGuiViewportFlags_TopMost;
-		ImGui::SetNextWindowClass(&windowClass);
-
-		ImGuiViewport* pViewport				= ImGui::GetWindowViewport();
-		ImVec2 popupPos							= pViewport->Pos;
-		popupPos.x								+= pViewport->Size.x/2.f - sPopupSize.x/2.f;
-		popupPos.y								+= pViewport->Size.y/2.f - sPopupSize.y/2.f;
-		ImGui::SetNextWindowPos(popupPos, ImGuiCond_Appearing);
-		ImGui::OpenPopup("About NetImgui...");
-		if (ImGui::BeginPopupModal("About NetImgui...", &gPopup_AboutNetImgui_Show, ImGuiWindowFlags_AlwaysAutoResize))
+		if (BeginCenteredPopup("About NetImgui...", &gPopup_AboutNetImgui_Show))
 		{
 			ImGui::NewLine();
 			ImGui::Text("Version : %s", NETIMGUI_VERSION);
@@ -211,7 +204,6 @@ void Popup_AboutNetImgui()
 			wantExit		|= ImGui::IsKeyPressed(ImGuiKey_Enter);
 			if( ImGui::Button("Close", ImVec2(ImGui::GetContentRegionAvail().x, 0)) || wantExit)
 				gPopup_AboutNetImgui_Show = false;
-			sPopupSize = ImGui::GetWindowSize();
 			ImGui::EndPopup();
 		}
 	}
@@ -239,18 +231,7 @@ void Popup_ServerConfig()
 			sSavedDPIScalePourcentage	= NetImguiServer::Config::Server::sDPIScaleRatio;
 		}
 
-		static ImVec2 sPopupSize				= ImVec2(250.f,200.f);
-		ImGuiWindowClass windowClass;
-		windowClass.ViewportFlagsOverrideSet = ImGuiViewportFlags_TopMost;
-		ImGui::SetNextWindowClass(&windowClass);
-
-		ImGuiViewport* pViewport				= ImGui::GetWindowViewport();
-		ImVec2 popupPos							= pViewport->Pos;
-		popupPos.x								+= pViewport->Size.x/2.f - sPopupSize.x/2.f;
-		popupPos.y								+= pViewport->Size.y/2.f - sPopupSize.y/2.f;
-		ImGui::SetNextWindowPos(popupPos, ImGuiCond_Appearing);
-		ImGui::OpenPopup("Server Configuration");
-		if (ImGui::BeginPopupModal("Server Configuration", &gPopup_ServerConfig_Show, ImGuiWindowFlags_AlwaysAutoResize))
+		if (BeginCenteredPopup("Server Configuration", &gPopup_ServerConfig_Show))
 		{
 			ImGui::NewLine();
 
@@ -321,7 +302,6 @@ void Popup_ServerConfig()
 				NetImguiServer::Config::Server::sDPIScaleRatio = sSavedDPIScalePourcentage;
 			}
 
-			sPopupSize = ImGui::GetWindowSize();
 			ImGui::EndPopup();
 		}
 	}
@@ -340,19 +320,10 @@ void Popup_ClientConfigEdit()
 	bool bOpenEdit(gPopup_ClientConfig_pConfig != nullptr);
 	if (bOpenEdit)
 	{
-		static ImVec2 sPopupSize		= ImVec2(250.f,200.f);
 		static bool sAnyItemWasActive	= false;	// Keep track if any item was in 'edit' mode the previous frame
 		bool bSkipEscapeKey				= false;	// Ignore 'Esc key' when it was used to revert field change/stop editing a field
 
-		ImGuiWindowClass windowClass;
-		windowClass.ViewportFlagsOverrideSet = ImGuiViewportFlags_TopMost;
-		ImGui::SetNextWindowClass(&windowClass);
-		ImGuiViewport* pViewport		= ImGui::GetWindowViewport();
-		ImVec2 popupPos					= ImVec2(	pViewport->Pos.x + pViewport->Size.x/2.f - sPopupSize.x/2.f,
-													pViewport->Pos.y + pViewport->Size.y/2.f - sPopupSize.y/2.f);
-		ImGui::SetNextWindowPos(popupPos, ImGuiCond_Appearing);
-		ImGui::OpenPopup("Edit Client Info");
-		if (ImGui::BeginPopupModal("Edit Client Info", &bOpenEdit, ImGuiWindowFlags_AlwaysAutoResize))
+		if (BeginCenteredPopup("Edit Client Info", &bOpenEdit))
 		{
 
 			ImGui::NewLine();
@@ -418,7 +389,6 @@ void Popup_ClientConfigEdit()
 
 			bSkipEscapeKey		= sAnyItemWasActive != ImGui::IsAnyItemActive();
 			sAnyItemWasActive	= ImGui::IsAnyItemActive();
-			sPopupSize			= ImGui::GetWindowSize();
 			ImGui::EndPopup();
 		}
 
@@ -440,18 +410,7 @@ void Popup_ClientConfigDelete()
 	bool bOpenDelConfirm(NetImguiServer::Config::Client::GetConfigByID(gPopup_ConfirmDelete_ConfigIdx, config));
 	if( bOpenDelConfirm )
 	{
-		static ImVec2 sPopupSize				= ImVec2(250.f,200.f);
-		ImGuiWindowClass windowClass;
-		windowClass.ViewportFlagsOverrideSet = ImGuiViewportFlags_TopMost;
-		ImGui::SetNextWindowClass(&windowClass);
-
-		ImGuiViewport* pViewport				= ImGui::GetWindowViewport();
-		ImVec2 popupPos							= pViewport->Pos;
-		popupPos.x								+= pViewport->Size.x/2.f - sPopupSize.x/2.f;
-		popupPos.y								+= pViewport->Size.y/2.f - sPopupSize.y/2.f;
-		ImGui::SetNextWindowPos(popupPos, ImGuiCond_Appearing);
-		ImGui::OpenPopup("Confirmation##DEL");
-		if (ImGui::BeginPopupModal("Confirmation##DEL", &bOpenDelConfirm, ImGuiWindowFlags_AlwaysAutoResize))
+		if (BeginCenteredPopup("Confirmation##DEL", &bOpenDelConfirm))
 		{
 			ImGui::NewLine();
 			ImGui::TextUnformatted("Are you certain you want to remove\nthis client configuration ?");
@@ -473,7 +432,6 @@ void Popup_ClientConfigDelete()
 				NetImguiServer::Config::Client::SaveAll();
 				bOpenDelConfirm = false;
 			}
-			sPopupSize = ImGui::GetWindowSize();
 			ImGui::EndPopup();
 		}
 
