@@ -273,42 +273,9 @@ bool Communications_Incoming(ClientInfo& client)
 {
 	if( Network::DataReceivePending(client.mpSocketComs) )
 	{
-		//-----------------------------------------------------------------------------------------
-		// 1. Ready to receive new command, starts the process by reading Header
-		//-----------------------------------------------------------------------------------------
-		if( client.mPendingRcv.IsIdle() )
-		{
-			client.mCmdHeaderRcv			= CmdHeader();
-			client.mPendingRcv.pCommand		= &client.mCmdHeaderRcv;
-			client.mPendingRcv.bAutoFree	= false;
-		}
+		Network::CommandReceive(client.mpSocketComs, client.mPendingRcv, client.mCmdHeaderRcv);
 
-		//-----------------------------------------------------------------------------------------
-		// 2. Read incoming command from server
-		//-----------------------------------------------------------------------------------------
-		if( client.mPendingRcv.IsPending() )
-		{
-			Network::DataReceive(client.mpSocketComs, client.mPendingRcv);
-
-			// Header received, refuse sizes that make no sense before using them
-			const bool bHeaderDone = client.mPendingRcv.pCommand == &client.mCmdHeaderRcv && client.mPendingRcv.SizeCurrent >= sizeof(CmdHeader);
-			if( bHeaderDone && !IsCmdSizeValid(client.mCmdHeaderRcv) )
-			{
-				client.mPendingRcv.bError		= true;
-			}
-			// Detected a new command bigger than header, allocate memory for it
-			else if( bHeaderDone && client.mCmdHeaderRcv.mSize > sizeof(CmdHeader) )
-			{
-				CmdHeader* pCmdHeader			= reinterpret_cast<CmdHeader*>(netImguiSizedNew<uint8_t>(client.mPendingRcv.pCommand->mSize));
-				*pCmdHeader						= client.mCmdHeaderRcv;
-				client.mPendingRcv.pCommand		= pCmdHeader;
-				client.mPendingRcv.bAutoFree	= true;
-			}
-		}
-
-		//-----------------------------------------------------------------------------------------
-		// 3. Command fully received from Server, process it
-		//-----------------------------------------------------------------------------------------
+		// Command fully received from Server, process it
 		if( client.mPendingRcv.IsDone() )
 		{
 			if( !client.mPendingRcv.IsError() )
@@ -331,10 +298,7 @@ bool Communications_Incoming(ClientInfo& client)
 			if( client.mPendingRcv.IsError() ){
 				client.ConnectionTerminate(); // Terminate this connection generation (see 'mConnectionEpoch')
 			}
-			if( client.mPendingRcv.bAutoFree ){
-				netImguiDeleteSafe(client.mPendingRcv.pCommand);
-			}
-			client.mPendingRcv = PendingCom();
+			Network::CommandEndPendingCom(client.mPendingRcv);
 		}
 		return true; // Report activity to the main loop
 	}
@@ -364,10 +328,7 @@ bool Communications_Outgoing(ClientInfo& client)
 			if( client.mPendingSend.IsError() ){
 				client.ConnectionTerminate(); // Terminate this connection generation (see 'mConnectionEpoch')
 			}
-			if( client.mPendingSend.bAutoFree ){
-				netImguiDeleteSafe(client.mPendingSend.pCommand);
-			}
-			client.mPendingSend = PendingCom();
+			Network::CommandEndPendingCom(client.mPendingSend);
 		}
 	}
 	//---------------------------------------------------------------------------------------------
@@ -427,28 +388,14 @@ bool Communications_Initialize(ClientInfo& client)
 	// Handshake confirming connection validity
 	//---------------------------------------------------------------------------------------------
 	PendingRcv.pCommand = &cmdVersionRcv;
-	// Sleep instead of busy-waiting, and abort the handshake when the Server goes silent
+	// Abort the handshake when the Server goes silent
 	const std::chrono::steady_clock::time_point handshakeTimeoutTime	= std::chrono::steady_clock::now() + std::chrono::seconds(5);
-	bool bHandshakeTimedOut												= false;
-	while( !client.ConnectionIsTerminated(connectionEpoch) && !PendingRcv.IsDone() && !bHandshakeTimedOut && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
-	{
-		while( !client.ConnectionIsTerminated(connectionEpoch) && !bHandshakeTimedOut && !Network::DataReceivePending(client.mpSocketPending) ){
-			std::this_thread::sleep_for(std::chrono::microseconds(250)); // Idle until we receive the remote data
-			bHandshakeTimedOut = std::chrono::steady_clock::now() >= handshakeTimeoutTime;
-		}
-		if( !bHandshakeTimedOut ){
-			Network::DataReceive(client.mpSocketPending, PendingRcv);
-			// Refuse the connection before receiving more, this size from the other side decides
-			// how much is written into 'cmdVersionRcv'
-			PendingRcv.bError |= PendingRcv.SizeCurrent >= sizeof(CmdHeader) && cmdVersionRcv.mSize != sizeof(cmdVersionRcv);
-		}
-	}
+	while( !client.ConnectionIsTerminated(connectionEpoch) && Network::CommandReceiveHandshakeStep(client.mpSocketPending, PendingRcv, handshakeTimeoutTime) );
 
 	cmdVersionRcv.mClientName[ArrayCount(cmdVersionRcv.mClientName)-1] = 0; // Never trust the other side to terminate its strings
 
 	bool bForceConnect	= client.mServerForceConnectEnabled && (cmdVersionRcv.mFlags & static_cast<uint8_t>(CmdVersion::eFlags::ConnectForce)) != 0;
 	bool bCanConnect	= !PendingRcv.IsError() &&
-					!bHandshakeTimedOut && // Never validate a handshake we gave up waiting on
 					!client.ConnectionIsTerminated(connectionEpoch) && // A disconnect was requested while we were handshaking
 					cmdVersionRcv.mType		== cmdVersionSend.mType &&
 					cmdVersionRcv.mVersion	== cmdVersionSend.mVersion &&

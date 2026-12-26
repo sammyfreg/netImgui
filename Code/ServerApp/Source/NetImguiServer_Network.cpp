@@ -105,42 +105,9 @@ void Communications_Incoming(RemoteClient::Client& Client)
 {
 	if( ::Network::DataReceivePending(Client.mpSocket) )
 	{
-		//-----------------------------------------------------------------------------------------
-		// 1. Ready to receive new command, starts the process by reading Header
-		//-----------------------------------------------------------------------------------------
-		if( Client.mPendingRcv.IsIdle() )
-		{
-			Client.mCmdHeaderRcv			= NetImgui::Internal::CmdHeader();
-			Client.mPendingRcv.pCommand		= &Client.mCmdHeaderRcv;
-			Client.mPendingRcv.bAutoFree	= false;
-		}
+		NetImgui::Internal::Network::CommandReceive(Client.mpSocket, Client.mPendingRcv, Client.mCmdHeaderRcv);
 
-		//-----------------------------------------------------------------------------------------
-		// 2. Read incoming command from server
-		//-----------------------------------------------------------------------------------------
-		if( Client.mPendingRcv.IsPending() )
-		{
-			::Network::DataReceive(Client.mpSocket, Client.mPendingRcv);
-
-			// Header received, refuse sizes that make no sense before using them
-			const bool bHeaderDone = Client.mPendingRcv.pCommand == &Client.mCmdHeaderRcv && Client.mPendingRcv.SizeCurrent >= sizeof(CmdHeader);
-			if( bHeaderDone && !IsCmdSizeValid(Client.mCmdHeaderRcv) )
-			{
-				Client.mPendingRcv.bError		= true;
-			}
-			// Detected a new command bigger than header, allocate memory for it
-			else if( bHeaderDone && Client.mCmdHeaderRcv.mSize > sizeof(NetImgui::Internal::CmdHeader) )
-			{
-				CmdHeader* pCmdHeader			= reinterpret_cast<NetImgui::Internal::CmdHeader*>(netImguiSizedNew<uint8_t>(Client.mPendingRcv.pCommand->mSize));
-				*pCmdHeader						= Client.mCmdHeaderRcv;
-				Client.mPendingRcv.pCommand		= pCmdHeader;
-				Client.mPendingRcv.bAutoFree	= true;
-			}
-		}
-
-		//-----------------------------------------------------------------------------------------
-		// 3. Command fully received from Server, process it
-		//-----------------------------------------------------------------------------------------
+		// Command fully received from Client, process it
 		if( Client.mPendingRcv.IsDone() )
 		{
 			if( !Client.mPendingRcv.IsError() )
@@ -165,10 +132,7 @@ void Communications_Incoming(RemoteClient::Client& Client)
 			if( Client.mPendingRcv.IsError() ){
 				Client.mbDisconnectPending = true;
 			}
-			if( Client.mPendingRcv.bAutoFree ){
-				netImguiDeleteSafe(Client.mPendingRcv.pCommand);
-			}
-			Client.mPendingRcv = PendingCom();
+			NetImgui::Internal::Network::CommandEndPendingCom(Client.mPendingRcv);
 		}
 	}
 	// Prevent high CPU usage when waiting for new data
@@ -199,10 +163,7 @@ void Communications_Outgoing(RemoteClient::Client& Client)
 				Client.mbDisconnectPending = true;
 			}
 			Client.mStatsDataSent += Client.mPendingSend.pCommand->mSize;
-			if( Client.mPendingSend.bAutoFree ){
-				netImguiDeleteSafe(Client.mPendingSend.pCommand);
-			}
-			Client.mPendingSend = PendingCom();
+			NetImgui::Internal::Network::CommandEndPendingCom(Client.mPendingSend);
 		}
 	}
 
@@ -295,23 +256,9 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 	if( !PendingSend.IsError() )
 	{
 		PendingRcv.pCommand	= &cmdVersionRcv;
-		// Sleep instead of busy-waiting, and abort the handshake when the Client stays silent,
-		// since other connections wait on this one to be done
+		// Abort the handshake when the Client stays silent, since other connections wait on this one to be done
 		const std::chrono::steady_clock::time_point handshakeTimeoutTime	= std::chrono::steady_clock::now() + std::chrono::seconds(5);
-		bool bHandshakeTimedOut												= false;
-		while( !gbShutdown && !bHandshakeTimedOut && !PendingRcv.IsDone() && cmdVersionRcv.mType == CmdHeader::eCommands::Version )
-		{
-			while( !gbShutdown && !bHandshakeTimedOut && !::Network::DataReceivePending(pClientSocket) ){
-				std::this_thread::sleep_for(std::chrono::microseconds(250)); // Idle until we receive the remote data
-				bHandshakeTimedOut = std::chrono::steady_clock::now() >= handshakeTimeoutTime;
-			}
-			if( !gbShutdown && !bHandshakeTimedOut ){
-				::Network::DataReceive(pClientSocket, PendingRcv);
-				// Refuse the connection before receiving more, this size from the other side decides
-				// how much is written into 'cmdVersionRcv'
-				PendingRcv.bError |= PendingRcv.SizeCurrent >= sizeof(CmdHeader) && cmdVersionRcv.mSize != sizeof(cmdVersionRcv);
-			}
-		}
+		while( !gbShutdown && NetImgui::Internal::Network::CommandReceiveHandshakeStep(pClientSocket, PendingRcv, handshakeTimeoutTime) );
 
 		// A 'Version' command of another size comes from an incompatible NetImgui version
 		if( cmdVersionRcv.mSize != sizeof(cmdVersionRcv) && cmdVersionRcv.mType == NetImgui::Internal::CmdHeader::eCommands::Version )
@@ -321,7 +268,7 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 		}
 
 		// Never validate a handshake we gave up waiting on
-		if( !gbShutdown && !bHandshakeTimedOut && !PendingRcv.IsError() )
+		if( !gbShutdown && !PendingRcv.IsError() )
 		{
 			//-------------------------------------------------------------------------------------
 			// Connection accepted, initialize client
