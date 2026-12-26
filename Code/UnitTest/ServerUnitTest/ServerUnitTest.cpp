@@ -1537,7 +1537,7 @@ void Test_EndToEndInput()
 	EndToEndStartup();
 	EndToEndConnect();
 	static char sText[64] = {};
-	int clickCount(0);
+	int clickCount(0), drawCount(0);
 	bool bTextActive(false), bBackspaceDown(false);
 	ImVec2 buttonPos, textPos;
 	auto drawContent = [&]()
@@ -1553,6 +1553,7 @@ void Test_EndToEndInput()
 		bTextActive		= ImGui::IsItemActive();
 		bBackspaceDown	= ImGui::IsKeyDown(ImGuiKey_Backspace);
 		ImGui::End();
+		++drawCount;
 	};
 	auto click = [&](const ImVec2& pos)
 	{
@@ -1566,7 +1567,9 @@ void Test_EndToEndInput()
 		CHECK(EndToEndWaitUntil(drawAndCheckMouse, [&](){ return !bDown; }));
 	};
 
-	REQUIRE(EndToEndWaitUntil(drawContent, [&](){ return textPos.y > 0.f && GetServerClient().mpImguiDrawData; }));
+	// Dear ImGui selects the first item of a new window on its 2nd frame, and cancels a click on this item received
+	// during that same frame. Wait for it to be over, otherwise the first click can be lost when running slowly
+	REQUIRE(EndToEndWaitUntil(drawContent, [&](){ return drawCount >= 2 && GetServerClient().mpImguiDrawData; }));
 	for(int i(1); i<=3; ++i)
 	{
 		click(buttonPos);
