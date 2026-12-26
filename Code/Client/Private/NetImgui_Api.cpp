@@ -66,29 +66,42 @@ void DefaultStartCommunicationThread(void ComFunctPtr(void*), void* pClient)
 }
 
 //=================================================================================================
-bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serverPort, ThreadFunctPtr threadFunction, FontCreateFuncPtr FontCreateFunction)
+// Setup shared by 'ConnectToApp' and 'ConnectFromApp', before opening their socket.
+// Returns null when no new connection can be started.
 //=================================================================================================
+static Client::ClientInfo* PrepareConnection(const char* clientName, FontCreateFuncPtr fontCreateFunction)
 {
-	if (!gpClientInfo) return false;
+	if (!gpClientInfo) return nullptr;
 
 	Client::ClientInfo& client	= *gpClientInfo;
 	Disconnect();
 
 	// Abort when the previous connection refuses to terminate
 	if( !WaitForClientInactive(client) ){
-		return false;
+		return nullptr;
 	}
 
 	client.ContextRestore();		// Restore context setting override, after a disconnect
 	client.ContextRemoveHooks();	// Remove hooks callback only when completely disconnected
 
 	StringCopy(client.mName, (clientName == nullptr || clientName[0] == 0 ? "Unnamed" : clientName));
-	client.mpSocketPending			= Network::Connect(ServerHost, serverPort);
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
-	IM_UNUSED(FontCreateFunction);
+	IM_UNUSED(fontCreateFunction);
 #else
-	client.mOldFontCreationFunction	= FontCreateFunction;
+	client.mOldFontCreationFunction	= fontCreateFunction;
 #endif
+	return &client;
+}
+
+//=================================================================================================
+bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serverPort, ThreadFunctPtr threadFunction, FontCreateFuncPtr FontCreateFunction)
+//=================================================================================================
+{
+	Client::ClientInfo* pClient		= PrepareConnection(clientName, FontCreateFunction);
+	if (!pClient) return false;
+
+	Client::ClientInfo& client		= *pClient;
+	client.mpSocketPending			= Network::Connect(ServerHost, serverPort);
 	const bool bStarted				= client.mpSocketPending.load() != nullptr;
 	if (bStarted)
 	{
@@ -108,26 +121,11 @@ bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serve
 bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr threadFunction, FontCreateFuncPtr FontCreateFunction)
 //=================================================================================================
 {
-	if (!gpClientInfo) return false;
+	Client::ClientInfo* pClient		= PrepareConnection(clientName, FontCreateFunction);
+	if (!pClient) return false;
 
-	Client::ClientInfo& client = *gpClientInfo;
-	Disconnect();
-
-	// Abort when the previous connection refuses to terminate
-	if( !WaitForClientInactive(client) ){
-		return false;
-	}
-
-	client.ContextRestore();		// Restore context setting override, after a disconnect
-	client.ContextRemoveHooks();	// Remove hooks callback only when completly disconnected
-
-	StringCopy(client.mName, (clientName == nullptr || clientName[0] == 0 ? "Unnamed" : clientName));
+	Client::ClientInfo& client		= *pClient;
 	client.mpSocketPending			= Network::ListenStart(serverPort);
-#if NETIMGUI_IMGUI_TEXTURES_ENABLED
-	IM_UNUSED(FontCreateFunction);
-#else
-	client.mOldFontCreationFunction	= FontCreateFunction;
-#endif
 	client.mThreadFunction			= (threadFunction == nullptr) ? DefaultStartCommunicationThread : threadFunction;
 	const bool bStarted				= client.mpSocketPending.load() != nullptr;
 	if (bStarted)
@@ -387,37 +385,49 @@ ImGuiContext* GetContext()
 }
 
 //=================================================================================================
+// Add/Update a texture, or remove it when there's no data.
+// Returns true when the texture data has been queued for the server.
+//=================================================================================================
+static bool SendClientTexture(Client::ClientInfo& client, ClientTextureID clientTexID, void* pData, uint16_t width, uint16_t height, eTexFormat format, uint32_t dataSize)
+{
+	// Texture to remove
+	if( pData == nullptr )
+	{
+		client.TextureDestroyCmdAdd(clientTexID);
+		return false;
+	}
+
+	CmdTexture* pCmdTexture	= client.TextureCmdAllocate(clientTexID, width, height, format, dataSize);
+	if( !pCmdTexture ){
+		return false;
+	}
+
+	memcpy(pCmdTexture->mpTextureData.Get(), pData, dataSize);
+	client.TextureCmdAdd(*pCmdTexture);
+	return true;
+}
+
+//=================================================================================================
 void SendDataTexture(ImTextureID textureId, void* pData, uint16_t width, uint16_t height, eTexFormat format, uint32_t dataSize)
 //=================================================================================================
 {
 	if (!gpClientInfo) return;
 	Client::ClientInfo& client	= *gpClientInfo;
-	ClientTextureID clientTexID = ConvertToClientTexID(textureId);
+	const bool bSent			= SendClientTexture(client, ConvertToClientTexID(textureId), pData, width, height, format, dataSize);
 
-	// Add/Update a texture
-	if( pData != nullptr )
+	// Detects when user is sending the font texture
+#if !NETIMGUI_IMGUI_TEXTURES_ENABLED
+	if( bSent )
 	{
-		CmdTexture* pCmdTexture	= client.TextureCmdAllocate(clientTexID, width, height, format, dataSize);
-		if( pCmdTexture )
+		ScopedImguiContext scopedCtx(client.mpContext ? client.mpContext : ImGui::GetCurrentContext());
+		if( ImGui::GetIO().Fonts && ImGui::GetIO().Fonts->TexID == textureId )
 		{
-			memcpy(pCmdTexture->mpTextureData.Get(), pData, dataSize);
-			client.TextureCmdAdd(*pCmdTexture);
-
-			// Detects when user is sending the font texture
-		#if !NETIMGUI_IMGUI_TEXTURES_ENABLED
-			ScopedImguiContext scopedCtx(client.mpContext ? client.mpContext : ImGui::GetCurrentContext());
-			if( ImGui::GetIO().Fonts && ImGui::GetIO().Fonts->TexID == textureId )
-			{
-				client.OldFontUpdate();
-			}
-		#endif
+			client.OldFontUpdate();
 		}
 	}
-	// Texture to remove
-	else
-	{
-		client.TextureDestroyCmdAdd(clientTexID);
-	}
+#else
+	IM_UNUSED(bSent);
+#endif
 }
 
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
@@ -426,26 +436,31 @@ void SendDataTexture(const ImTextureRef& textureRef, void* pData, uint16_t width
 //=================================================================================================
 {
 	if (!gpClientInfo) return;
-	Client::ClientInfo& client	= *gpClientInfo;
-	ClientTextureID clientTexID = ConvertToClientTexID(textureRef);
-
-	// Add/Update a texture
-	if( pData != nullptr )
-	{
-		CmdTexture* pCmdTexture	= client.TextureCmdAllocate(clientTexID, width, height, format, dataSize);
-		if( pCmdTexture )
-		{
-			memcpy(pCmdTexture->mpTextureData.Get(), pData, dataSize);
-			client.TextureCmdAdd(*pCmdTexture);
-		}
-	}
-	// Texture to remove
-	else
-	{
-		client.TextureDestroyCmdAdd(clientTexID);
-	}
+	SendClientTexture(*gpClientInfo, ConvertToClientTexID(textureRef), pData, width, height, format, dataSize);
 }
 #endif //NETIMGUI_IMGUI_TEXTURES_ENABLED
+
+//=================================================================================================
+static void CopyColor(float (&colorOut)[4], const ImVec4& color)
+//=================================================================================================
+{
+	colorOut[0] = color.x;
+	colorOut[1] = color.y;
+	colorOut[2] = color.z;
+	colorOut[3] = color.w;
+}
+
+//=================================================================================================
+static void SetBackgroundSetting(const ImVec4& bgColor, const ImVec4& textureTint, uint64_t textureId)
+//=================================================================================================
+{
+	if (!gpClientInfo) return;
+
+	Client::ClientInfo& client		= *gpClientInfo;
+	CopyColor(client.mBGSetting.mClearColor, bgColor);
+	CopyColor(client.mBGSetting.mTextureTint, textureTint);
+	client.mBGSetting.mTextureId	= textureId;
+}
 
 //=================================================================================================
 void SetBackground(const ImVec4& bgColor)
@@ -453,51 +468,23 @@ void SetBackground(const ImVec4& bgColor)
 {
 	if (!gpClientInfo) return;
 
-	Client::ClientInfo& client			= *gpClientInfo;
-	client.mBGSetting					= NetImgui::Internal::CmdBackground();
-	client.mBGSetting.mClearColor[0]	= bgColor.x;
-	client.mBGSetting.mClearColor[1]	= bgColor.y;
-	client.mBGSetting.mClearColor[2]	= bgColor.z;
-	client.mBGSetting.mClearColor[3]	= bgColor.w;
+	Client::ClientInfo& client	= *gpClientInfo;
+	client.mBGSetting			= NetImgui::Internal::CmdBackground();	// Default texture and tint
+	CopyColor(client.mBGSetting.mClearColor, bgColor);
 }
 
 //=================================================================================================
 void SetBackground(const ImVec4& bgColor, const ImVec4& textureTint )
 //=================================================================================================
 {
-	if (!gpClientInfo) return;
-
-	Client::ClientInfo& client			= *gpClientInfo;
-	client.mBGSetting.mClearColor[0]	= bgColor.x;
-	client.mBGSetting.mClearColor[1]	= bgColor.y;
-	client.mBGSetting.mClearColor[2]	= bgColor.z;
-	client.mBGSetting.mClearColor[3]	= bgColor.w;
-	client.mBGSetting.mTextureTint[0]	= textureTint.x;
-	client.mBGSetting.mTextureTint[1]	= textureTint.y;
-	client.mBGSetting.mTextureTint[2]	= textureTint.z;
-	client.mBGSetting.mTextureTint[3]	= textureTint.w;
-	client.mBGSetting.mTextureId		= NetImgui::Internal::CmdBackground::kDefaultTexture;
+	SetBackgroundSetting(bgColor, textureTint, NetImgui::Internal::CmdBackground::kDefaultTexture);
 }
 
 //=================================================================================================
 void SetBackground(const ImVec4& bgColor, const ImVec4& textureTint, ImTextureID bgTextureID)
 //=================================================================================================
 {
-	if (!gpClientInfo) return;
-
-	Client::ClientInfo& client			= *gpClientInfo;
-	client.mBGSetting.mClearColor[0]	= bgColor.x;
-	client.mBGSetting.mClearColor[1]	= bgColor.y;
-	client.mBGSetting.mClearColor[2]	= bgColor.z;
-	client.mBGSetting.mClearColor[3]	= bgColor.w;
-	client.mBGSetting.mTextureTint[0]	= textureTint.x;
-	client.mBGSetting.mTextureTint[1]	= textureTint.y;
-	client.mBGSetting.mTextureTint[2]	= textureTint.z;
-	client.mBGSetting.mTextureTint[3]	= textureTint.w;
-
-	uint64_t texId64(0);
-	reinterpret_cast<ImTextureID*>(&texId64)[0]	= bgTextureID;
-	client.mBGSetting.mTextureId				= texId64;
+	SetBackgroundSetting(bgColor, textureTint, ConvertToClientTexID(bgTextureID));
 }
 
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
@@ -505,7 +492,7 @@ void SetBackground(const ImVec4& bgColor, const ImVec4& textureTint, ImTextureID
 void SetBackground(const ImVec4& bgColor, const ImVec4& textureTint, const ImTextureRef& bgTextureRef)
 //=================================================================================================
 {
-	SetBackground(bgColor, textureTint, ConvertToClientTexID(bgTextureRef));
+	SetBackgroundSetting(bgColor, textureTint, ConvertToClientTexID(bgTextureRef));
 }
 #endif
 
