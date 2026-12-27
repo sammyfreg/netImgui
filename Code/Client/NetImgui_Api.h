@@ -4,12 +4,12 @@
 //! @Name		: NetImgui
 //=================================================================================================
 //! @author		: Sammy Fatnassi
-//! @date		: 2026/12/26
-//! @version	: v1.13.7
+//! @date		: 2026/12/27
+//! @version	: v1.13.8
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.7"	// Code cleanup and Server popups centered when first opened
-#define NETIMGUI_VERSION_NUM	11307
+#define NETIMGUI_VERSION		"1.13.8"	// Code cleanup and minor code tweaks
+#define NETIMGUI_VERSION_NUM	11308
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include
