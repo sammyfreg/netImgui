@@ -687,6 +687,93 @@ static inline void AddKeyAnalogEvent(const Client::ClientInfo& client, const Cmd
 }
 
 //=================================================================================================
+// Pairs our network key id with the Dear ImGui key of the version the Client is compiled against.
+// (They cannot be computed from each other, older Dear ImGui versions number their keys differently)
+//=================================================================================================
+struct KeyPair { CmdInput::NetImguiKeys mNetKey; ImGuiKey mImGuiKey; };
+#define NETIMGUI_KEY(KEYNAME)	{ CmdInput::KEYNAME, ::KEYNAME }
+
+#if IMGUI_VERSION_NUM >= 18700 && IMGUI_VERSION_NUM < 18837
+	#define ImGuiMod_Ctrl		ImGuiKey_ModCtrl
+	#define ImGuiMod_Shift		ImGuiKey_ModShift
+	#define ImGuiMod_Alt		ImGuiKey_ModAlt
+	#define ImGuiMod_Super		ImGuiKey_ModSuper
+#endif
+
+static const KeyPair kKeyPairs[] =
+{
+	NETIMGUI_KEY(ImGuiKey_Tab),
+	NETIMGUI_KEY(ImGuiKey_LeftArrow),	NETIMGUI_KEY(ImGuiKey_RightArrow),
+	NETIMGUI_KEY(ImGuiKey_UpArrow),		NETIMGUI_KEY(ImGuiKey_DownArrow),
+	NETIMGUI_KEY(ImGuiKey_PageUp),		NETIMGUI_KEY(ImGuiKey_PageDown),
+	NETIMGUI_KEY(ImGuiKey_Home),		NETIMGUI_KEY(ImGuiKey_End),
+	NETIMGUI_KEY(ImGuiKey_Insert),		NETIMGUI_KEY(ImGuiKey_Delete),
+	NETIMGUI_KEY(ImGuiKey_Backspace),	NETIMGUI_KEY(ImGuiKey_Space),
+	NETIMGUI_KEY(ImGuiKey_Enter),		NETIMGUI_KEY(ImGuiKey_Escape),
+
+#if IMGUI_VERSION_NUM < 18700
+	// Only the letters used by the text edit shortcuts (select all, copy, paste, cut, redo, undo)
+	NETIMGUI_KEY(ImGuiKey_A), NETIMGUI_KEY(ImGuiKey_C), NETIMGUI_KEY(ImGuiKey_V),
+	NETIMGUI_KEY(ImGuiKey_X), NETIMGUI_KEY(ImGuiKey_Y), NETIMGUI_KEY(ImGuiKey_Z),
+#else
+	NETIMGUI_KEY(ImGuiKey_LeftCtrl),	NETIMGUI_KEY(ImGuiKey_LeftShift),	NETIMGUI_KEY(ImGuiKey_LeftAlt),		NETIMGUI_KEY(ImGuiKey_LeftSuper),
+	NETIMGUI_KEY(ImGuiKey_RightCtrl),	NETIMGUI_KEY(ImGuiKey_RightShift),	NETIMGUI_KEY(ImGuiKey_RightAlt),	NETIMGUI_KEY(ImGuiKey_RightSuper),
+	NETIMGUI_KEY(ImGuiKey_Menu),
+	NETIMGUI_KEY(ImGuiKey_0), NETIMGUI_KEY(ImGuiKey_1), NETIMGUI_KEY(ImGuiKey_2), NETIMGUI_KEY(ImGuiKey_3), NETIMGUI_KEY(ImGuiKey_4),
+	NETIMGUI_KEY(ImGuiKey_5), NETIMGUI_KEY(ImGuiKey_6), NETIMGUI_KEY(ImGuiKey_7), NETIMGUI_KEY(ImGuiKey_8), NETIMGUI_KEY(ImGuiKey_9),
+	NETIMGUI_KEY(ImGuiKey_A), NETIMGUI_KEY(ImGuiKey_B), NETIMGUI_KEY(ImGuiKey_C), NETIMGUI_KEY(ImGuiKey_D), NETIMGUI_KEY(ImGuiKey_E),
+	NETIMGUI_KEY(ImGuiKey_F), NETIMGUI_KEY(ImGuiKey_G), NETIMGUI_KEY(ImGuiKey_H), NETIMGUI_KEY(ImGuiKey_I), NETIMGUI_KEY(ImGuiKey_J),
+	NETIMGUI_KEY(ImGuiKey_K), NETIMGUI_KEY(ImGuiKey_L), NETIMGUI_KEY(ImGuiKey_M), NETIMGUI_KEY(ImGuiKey_N), NETIMGUI_KEY(ImGuiKey_O),
+	NETIMGUI_KEY(ImGuiKey_P), NETIMGUI_KEY(ImGuiKey_Q), NETIMGUI_KEY(ImGuiKey_R), NETIMGUI_KEY(ImGuiKey_S), NETIMGUI_KEY(ImGuiKey_T),
+	NETIMGUI_KEY(ImGuiKey_U), NETIMGUI_KEY(ImGuiKey_V), NETIMGUI_KEY(ImGuiKey_W), NETIMGUI_KEY(ImGuiKey_X), NETIMGUI_KEY(ImGuiKey_Y),
+	NETIMGUI_KEY(ImGuiKey_Z),
+	NETIMGUI_KEY(ImGuiKey_F1), NETIMGUI_KEY(ImGuiKey_F2), NETIMGUI_KEY(ImGuiKey_F3), NETIMGUI_KEY(ImGuiKey_F4),  NETIMGUI_KEY(ImGuiKey_F5),  NETIMGUI_KEY(ImGuiKey_F6),
+	NETIMGUI_KEY(ImGuiKey_F7), NETIMGUI_KEY(ImGuiKey_F8), NETIMGUI_KEY(ImGuiKey_F9), NETIMGUI_KEY(ImGuiKey_F10), NETIMGUI_KEY(ImGuiKey_F11), NETIMGUI_KEY(ImGuiKey_F12),
+	NETIMGUI_KEY(ImGuiKey_Apostrophe),		NETIMGUI_KEY(ImGuiKey_Comma),			NETIMGUI_KEY(ImGuiKey_Minus),
+	NETIMGUI_KEY(ImGuiKey_Period),			NETIMGUI_KEY(ImGuiKey_Slash),			NETIMGUI_KEY(ImGuiKey_Semicolon),
+	NETIMGUI_KEY(ImGuiKey_Equal),			NETIMGUI_KEY(ImGuiKey_LeftBracket),		NETIMGUI_KEY(ImGuiKey_Backslash),
+	NETIMGUI_KEY(ImGuiKey_RightBracket),	NETIMGUI_KEY(ImGuiKey_GraveAccent),		NETIMGUI_KEY(ImGuiKey_CapsLock),
+	NETIMGUI_KEY(ImGuiKey_ScrollLock),		NETIMGUI_KEY(ImGuiKey_NumLock),			NETIMGUI_KEY(ImGuiKey_PrintScreen),
+	NETIMGUI_KEY(ImGuiKey_Pause),
+	NETIMGUI_KEY(ImGuiKey_Keypad0), NETIMGUI_KEY(ImGuiKey_Keypad1), NETIMGUI_KEY(ImGuiKey_Keypad2), NETIMGUI_KEY(ImGuiKey_Keypad3), NETIMGUI_KEY(ImGuiKey_Keypad4),
+	NETIMGUI_KEY(ImGuiKey_Keypad5), NETIMGUI_KEY(ImGuiKey_Keypad6), NETIMGUI_KEY(ImGuiKey_Keypad7), NETIMGUI_KEY(ImGuiKey_Keypad8), NETIMGUI_KEY(ImGuiKey_Keypad9),
+	NETIMGUI_KEY(ImGuiKey_KeypadDecimal),	NETIMGUI_KEY(ImGuiKey_KeypadDivide),	NETIMGUI_KEY(ImGuiKey_KeypadMultiply),
+	NETIMGUI_KEY(ImGuiKey_KeypadSubtract),	NETIMGUI_KEY(ImGuiKey_KeypadAdd),		NETIMGUI_KEY(ImGuiKey_KeypadEnter),
+	NETIMGUI_KEY(ImGuiKey_KeypadEqual),
+
+#if IMGUI_VERSION_NUM >= 19000
+	NETIMGUI_KEY(ImGuiKey_F13), NETIMGUI_KEY(ImGuiKey_F14), NETIMGUI_KEY(ImGuiKey_F15), NETIMGUI_KEY(ImGuiKey_F16), NETIMGUI_KEY(ImGuiKey_F17), NETIMGUI_KEY(ImGuiKey_F18),
+	NETIMGUI_KEY(ImGuiKey_F19), NETIMGUI_KEY(ImGuiKey_F20), NETIMGUI_KEY(ImGuiKey_F21), NETIMGUI_KEY(ImGuiKey_F22), NETIMGUI_KEY(ImGuiKey_F23), NETIMGUI_KEY(ImGuiKey_F24),
+	NETIMGUI_KEY(ImGuiKey_AppBack),			NETIMGUI_KEY(ImGuiKey_AppForward),
+#endif
+#if IMGUI_VERSION_NUM >= 19200
+	NETIMGUI_KEY(ImGuiKey_Oem102),
+#endif
+
+	// Gamepad
+	NETIMGUI_KEY(ImGuiKey_GamepadStart),		NETIMGUI_KEY(ImGuiKey_GamepadBack),
+	NETIMGUI_KEY(ImGuiKey_GamepadFaceUp),		NETIMGUI_KEY(ImGuiKey_GamepadFaceDown),
+	NETIMGUI_KEY(ImGuiKey_GamepadFaceLeft),		NETIMGUI_KEY(ImGuiKey_GamepadFaceRight),
+	NETIMGUI_KEY(ImGuiKey_GamepadDpadUp),		NETIMGUI_KEY(ImGuiKey_GamepadDpadDown),
+	NETIMGUI_KEY(ImGuiKey_GamepadDpadLeft),		NETIMGUI_KEY(ImGuiKey_GamepadDpadRight),
+	NETIMGUI_KEY(ImGuiKey_GamepadL1),			NETIMGUI_KEY(ImGuiKey_GamepadR1),
+	NETIMGUI_KEY(ImGuiKey_GamepadL2),			NETIMGUI_KEY(ImGuiKey_GamepadR2),
+	NETIMGUI_KEY(ImGuiKey_GamepadL3),			NETIMGUI_KEY(ImGuiKey_GamepadR3),
+	NETIMGUI_KEY(ImGuiKey_GamepadLStickUp),		NETIMGUI_KEY(ImGuiKey_GamepadLStickDown),
+	NETIMGUI_KEY(ImGuiKey_GamepadLStickLeft),	NETIMGUI_KEY(ImGuiKey_GamepadLStickRight),
+	NETIMGUI_KEY(ImGuiKey_GamepadRStickUp),		NETIMGUI_KEY(ImGuiKey_GamepadRStickDown),
+	NETIMGUI_KEY(ImGuiKey_GamepadRStickLeft),	NETIMGUI_KEY(ImGuiKey_GamepadRStickRight),
+
+	// Keyboard modifiers
+	{ CmdInput::ImGuiKey_ReservedForModCtrl,	ImGuiMod_Ctrl },
+	{ CmdInput::ImGuiKey_ReservedForModShift,	ImGuiMod_Shift },
+	{ CmdInput::ImGuiKey_ReservedForModAlt,		ImGuiMod_Alt },
+	{ CmdInput::ImGuiKey_ReservedForModSuper,	ImGuiMod_Super },
+#endif
+};
+#undef NETIMGUI_KEY
+
+//=================================================================================================
 bool ProcessInputData(Client::ClientInfo& client)
 //=================================================================================================
 {
@@ -741,142 +828,22 @@ bool ProcessInputData(Client::ClientInfo& client)
 		for (uint32_t i(0); i < CmdInput::NetImguiMouseButton::ImGuiMouseButton_COUNT; ++i) {
 			io.MouseDown[i] = (pCmdInput->mMouseDownMask & (0x0000000000000001ull << i)) != 0;
 		}
+#endif
+		for( const KeyPair& key : kKeyPairs )
+		{
+			const uint32_t netKey = static_cast<uint32_t>(key.mNetKey);
+			if( netKey >= CmdInput::kAnalog_First && netKey <= CmdInput::kAnalog_Last )
+				AddKeyAnalogEvent(client, pCmdInput, key.mNetKey, key.mImGuiKey);
+			else
+				AddKeyEvent(client, pCmdInput, key.mNetKey, key.mImGuiKey);
+		}
 
-		#define AddInputDown(KEYNAME)	AddKeyEvent(client, pCmdInput, CmdInput::KEYNAME, ImGuiKey_::KEYNAME);
-		AddInputDown(ImGuiKey_Tab)
-		AddInputDown(ImGuiKey_LeftArrow)
-		AddInputDown(ImGuiKey_RightArrow)
-		AddInputDown(ImGuiKey_UpArrow)
-		AddInputDown(ImGuiKey_DownArrow)
-		AddInputDown(ImGuiKey_PageUp)
-		AddInputDown(ImGuiKey_PageDown)
-		AddInputDown(ImGuiKey_Home)
-		AddInputDown(ImGuiKey_End)
-		AddInputDown(ImGuiKey_Insert)
-		AddInputDown(ImGuiKey_Delete)
-		AddInputDown(ImGuiKey_Backspace)
-		AddInputDown(ImGuiKey_Space)
-		AddInputDown(ImGuiKey_Enter)
-		AddInputDown(ImGuiKey_Escape)
-		AddInputDown(ImGuiKey_A)			// for text edit CTRL+A: select all
-		AddInputDown(ImGuiKey_C)			// for text edit CTRL+C: copy
-		AddInputDown(ImGuiKey_V)			// for text edit CTRL+V: paste
-		AddInputDown(ImGuiKey_X)			// for text edit CTRL+X: cut
-		AddInputDown(ImGuiKey_Y)			// for text edit CTRL+Y: redo
-		AddInputDown(ImGuiKey_Z)			// for text edit CTRL+Z: undo
-
+#if IMGUI_VERSION_NUM < 18700
 		io.KeyShift		= pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModShift);
 		io.KeyCtrl		= pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModCtrl);
 		io.KeyAlt		= pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModAlt);
 		io.KeySuper		= pCmdInput->IsKeyDown(CmdInput::NetImguiKeys::ImGuiKey_ReservedForModSuper);
 #else
-	#if IMGUI_VERSION_NUM < 18837
-		#define ImGuiKey ImGuiKey_
-	#endif
-		// At the moment All Dear Imgui version share the same ImGuiKey_ enum (with a 512 value offset),
-		// but could change in the future, so convert from our own enum version, to Dear ImGui.
-		#define AddInputDown(KEYNAME)		AddKeyEvent(client, pCmdInput, CmdInput::KEYNAME, ImGuiKey::KEYNAME);
-		#define AddAnalogInputDown(KEYNAME)	AddKeyAnalogEvent(client, pCmdInput, CmdInput::KEYNAME, ImGuiKey::KEYNAME);
-		AddInputDown(ImGuiKey_Tab)
-		AddInputDown(ImGuiKey_LeftArrow)
-		AddInputDown(ImGuiKey_RightArrow)
-		AddInputDown(ImGuiKey_UpArrow)
-		AddInputDown(ImGuiKey_DownArrow)
-		AddInputDown(ImGuiKey_PageUp)
-		AddInputDown(ImGuiKey_PageDown)
-		AddInputDown(ImGuiKey_Home)
-		AddInputDown(ImGuiKey_End)
-		AddInputDown(ImGuiKey_Insert)
-		AddInputDown(ImGuiKey_Delete)
-		AddInputDown(ImGuiKey_Backspace)
-		AddInputDown(ImGuiKey_Space)
-		AddInputDown(ImGuiKey_Enter)
-		AddInputDown(ImGuiKey_Escape)
-
-		AddInputDown(ImGuiKey_LeftCtrl) AddInputDown(ImGuiKey_LeftShift) AddInputDown(ImGuiKey_LeftAlt)	AddInputDown(ImGuiKey_LeftSuper)
-		AddInputDown(ImGuiKey_RightCtrl) AddInputDown(ImGuiKey_RightShift) AddInputDown(ImGuiKey_RightAlt) AddInputDown(ImGuiKey_RightSuper)
-		AddInputDown(ImGuiKey_Menu)
-		AddInputDown(ImGuiKey_0) AddInputDown(ImGuiKey_1) AddInputDown(ImGuiKey_2) AddInputDown(ImGuiKey_3) AddInputDown(ImGuiKey_4) AddInputDown(ImGuiKey_5) AddInputDown(ImGuiKey_6) AddInputDown(ImGuiKey_7) AddInputDown(ImGuiKey_8) AddInputDown(ImGuiKey_9)
-		AddInputDown(ImGuiKey_A) AddInputDown(ImGuiKey_B) AddInputDown(ImGuiKey_C) AddInputDown(ImGuiKey_D) AddInputDown(ImGuiKey_E) AddInputDown(ImGuiKey_F) AddInputDown(ImGuiKey_G) AddInputDown(ImGuiKey_H) AddInputDown(ImGuiKey_I) AddInputDown(ImGuiKey_J)
-		AddInputDown(ImGuiKey_K) AddInputDown(ImGuiKey_L) AddInputDown(ImGuiKey_M) AddInputDown(ImGuiKey_N) AddInputDown(ImGuiKey_O) AddInputDown(ImGuiKey_P) AddInputDown(ImGuiKey_Q) AddInputDown(ImGuiKey_R) AddInputDown(ImGuiKey_S) AddInputDown(ImGuiKey_T)
-		AddInputDown(ImGuiKey_U) AddInputDown(ImGuiKey_V) AddInputDown(ImGuiKey_W) AddInputDown(ImGuiKey_X) AddInputDown(ImGuiKey_Y) AddInputDown(ImGuiKey_Z)
-		AddInputDown(ImGuiKey_F1) AddInputDown(ImGuiKey_F2) AddInputDown(ImGuiKey_F3) AddInputDown(ImGuiKey_F4) AddInputDown(ImGuiKey_F5) AddInputDown(ImGuiKey_F6)
-		AddInputDown(ImGuiKey_F7) AddInputDown(ImGuiKey_F8) AddInputDown(ImGuiKey_F9) AddInputDown(ImGuiKey_F10) AddInputDown(ImGuiKey_F11) AddInputDown(ImGuiKey_F12)
-
-		AddInputDown(ImGuiKey_Apostrophe)
-		AddInputDown(ImGuiKey_Comma)
-		AddInputDown(ImGuiKey_Minus)
-		AddInputDown(ImGuiKey_Period)
-		AddInputDown(ImGuiKey_Slash)
-		AddInputDown(ImGuiKey_Semicolon)
-		AddInputDown(ImGuiKey_Equal)
-		AddInputDown(ImGuiKey_LeftBracket)
-		AddInputDown(ImGuiKey_Backslash)
-		AddInputDown(ImGuiKey_RightBracket)
-		AddInputDown(ImGuiKey_GraveAccent)
-		AddInputDown(ImGuiKey_CapsLock)
-		AddInputDown(ImGuiKey_ScrollLock)
-		AddInputDown(ImGuiKey_NumLock)
-		AddInputDown(ImGuiKey_PrintScreen)
-		AddInputDown(ImGuiKey_Pause)
-		AddInputDown(ImGuiKey_Keypad0) AddInputDown(ImGuiKey_Keypad1) AddInputDown(ImGuiKey_Keypad2) AddInputDown(ImGuiKey_Keypad3) AddInputDown(ImGuiKey_Keypad4)
-		AddInputDown(ImGuiKey_Keypad5) AddInputDown(ImGuiKey_Keypad6) AddInputDown(ImGuiKey_Keypad7) AddInputDown(ImGuiKey_Keypad8) AddInputDown(ImGuiKey_Keypad9)
-		AddInputDown(ImGuiKey_KeypadDecimal)	AddInputDown(ImGuiKey_KeypadDivide)	AddInputDown(ImGuiKey_KeypadMultiply)
-		AddInputDown(ImGuiKey_KeypadSubtract)	AddInputDown(ImGuiKey_KeypadAdd)	AddInputDown(ImGuiKey_KeypadEnter)
-		AddInputDown(ImGuiKey_KeypadEqual)
-
-#if IMGUI_VERSION_NUM >= 19000
-		AddInputDown(ImGuiKey_F13) AddInputDown(ImGuiKey_F14) AddInputDown(ImGuiKey_F15) AddInputDown(ImGuiKey_F16) AddInputDown(ImGuiKey_F17) AddInputDown(ImGuiKey_F18)
-		AddInputDown(ImGuiKey_F19) AddInputDown(ImGuiKey_F20) AddInputDown(ImGuiKey_F21) AddInputDown(ImGuiKey_F22) AddInputDown(ImGuiKey_F23) AddInputDown(ImGuiKey_F24)
-		AddInputDown(ImGuiKey_AppBack)
-		AddInputDown(ImGuiKey_AppForward)
-#endif
-#if IMGUI_VERSION_NUM >= 19200
-		AddInputDown(ImGuiKey_Oem102)
-#endif
-		// Gamepad
-		AddInputDown(ImGuiKey_GamepadStart)
-		AddInputDown(ImGuiKey_GamepadBack)
-		AddInputDown(ImGuiKey_GamepadFaceUp)
-		AddInputDown(ImGuiKey_GamepadFaceDown)
-		AddInputDown(ImGuiKey_GamepadFaceLeft)
-		AddInputDown(ImGuiKey_GamepadFaceRight)
-		AddInputDown(ImGuiKey_GamepadDpadUp)
-		AddInputDown(ImGuiKey_GamepadDpadDown)
-		AddInputDown(ImGuiKey_GamepadDpadLeft)
-		AddInputDown(ImGuiKey_GamepadDpadRight)
-		AddInputDown(ImGuiKey_GamepadL1)
-		AddInputDown(ImGuiKey_GamepadR1)
-		AddInputDown(ImGuiKey_GamepadL2)
-		AddInputDown(ImGuiKey_GamepadR2)
-		AddInputDown(ImGuiKey_GamepadL3)
-		AddInputDown(ImGuiKey_GamepadR3)
-		AddAnalogInputDown(ImGuiKey_GamepadLStickUp)
-		AddAnalogInputDown(ImGuiKey_GamepadLStickDown)
-		AddAnalogInputDown(ImGuiKey_GamepadLStickLeft)
-		AddAnalogInputDown(ImGuiKey_GamepadLStickRight)
-		AddAnalogInputDown(ImGuiKey_GamepadRStickUp)
-		AddAnalogInputDown(ImGuiKey_GamepadRStickDown)
-		AddAnalogInputDown(ImGuiKey_GamepadRStickLeft)
-		AddAnalogInputDown(ImGuiKey_GamepadRStickRight)
-
-		#undef AddInputDown
-		#undef AddAnalogInputDown
-	#if IMGUI_VERSION_NUM < 18837
-		#undef ImGuiKey
-	#endif
-
-	#if IMGUI_VERSION_NUM < 18837
-		#define ImGuiMod_Ctrl		ImGuiKey_ModCtrl
-		#define ImGuiMod_Shift		ImGuiKey_ModShift
-		#define ImGuiMod_Alt		ImGuiKey_ModAlt
-		#define ImGuiMod_Super		ImGuiKey_ModSuper
-	#endif
-		AddKeyEvent(client, pCmdInput, CmdInput::ImGuiKey_ReservedForModCtrl,	ImGuiMod_Ctrl);
-		AddKeyEvent(client, pCmdInput, CmdInput::ImGuiKey_ReservedForModShift,	ImGuiMod_Shift);
-		AddKeyEvent(client, pCmdInput, CmdInput::ImGuiKey_ReservedForModAlt,	ImGuiMod_Alt);
-		AddKeyEvent(client, pCmdInput, CmdInput::ImGuiKey_ReservedForModSuper,	ImGuiMod_Super);
-
 		// Mouse
 		io.AddMouseWheelEvent(wheelX, wheelY);
 		io.AddMousePosEvent(pCmdInput->mMousePos[0], pCmdInput->mMousePos[1]);
