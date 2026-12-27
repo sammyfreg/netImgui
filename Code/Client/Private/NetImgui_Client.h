@@ -21,7 +21,6 @@ struct SavedImguiContext
 	void					Restore(ImGuiContext* copyTo);
 	const char*				mBackendPlatformName								= nullptr;
 	const char*				mBackendRendererName								= nullptr;
-	void*					mImeWindowHandle									= nullptr;
 	ImGuiBackendFlags		mBackendFlags										= 0;
 	ImGuiConfigFlags		mConfigFlags										= 0;
 	bool					mDrawMouse											= false;
@@ -142,7 +141,6 @@ struct ClientInfo
 	bool								mbTextureCmdUpdated			= {false};	// True if there are some pending tracked textures waiting to be removed
 	bool								mbIsDrawing					= {false};	// We are inside a 'NetImgui::NewFrame' / 'NetImgui::EndFrame' (even if not for a remote draw)
 	bool								mbIsRemoteDrawing			= {false};	// True if the rendering it meant for the remote netImgui server
-	bool								mbRestorePending			= {false};	// Original context has had some settings overridden, original values stored in mRestoreXXX
 	bool								mbInsideHook				= {false};	// Currently inside ImGui hook callback
 	bool								mbInsideNewEnd				= {false};	// Currently inside NetImgui::NewFrame() or NetImgui::EndFrame() (prevents recusrive hook call)
 	bool								mbValidDrawFrame			= {false};	// If we should forward the drawdata to the server at the end of ImGui::Render()
@@ -151,13 +149,13 @@ struct ClientInfo
 	uint8_t								mClientCompressionMode		= {eCompressionMode::kUseServerSetting};
 	std::atomic<bool>					mServerCompressionEnabled	= {false};	// If Server would like compression to be enabled (mClientCompressionMode value can override this value)
 	std::atomic<bool>					mServerCompressionSkip		= {false};	// Force ignore compression setting for 1 frame
+	uint8_t								mPADDING[1]					= {};		// Aligns the next member
 	float								mFontSavedScaling			= {0.f};	// Original Font scaling before our override between NewFrame / EndFrame
 	std::atomic<float>					mFontServerScale			= {1.f};	// Desired Font DPI Scaling by the NetImgui Server
 	std::atomic<float>					mDesiredFps					= {30.f};	// How often we should update the remote drawing. Received from server
 	ImGuiID								mhImguiHookNewframe			= {0};
 	ImGuiID								mhImguiHookEndframe			= {0};
 	uint32_t							mContextOverrideEpoch		= {0};		// Connection that the context was overridden for (see 'mConnectionEpochActive')
-	uint8_t								mPadding[16-sizeof(void*)]	= {};		// Keeps the size a multiple of 8 : 8 bytes in 64 bits (array can't be empty), 12 bytes in 32 bits
 
 #if !NETIMGUI_IMGUI_TEXTURES_ENABLED	// Method and data to track old font system status
 	bool								OldFontIsChanged()const;				// Detect Font atlas changes

@@ -588,31 +588,6 @@ void Shutdown()
 }
 
 //=================================================================================================
-ImGuiContext* CloneContext(ImGuiContext* pSourceContext)
-//=================================================================================================
-{
-	// Create a context duplicate
-	ScopedImguiContext scopedSourceCtx(pSourceContext);
-	ImGuiContext* pContextClone	= ImGui::CreateContext(ImGui::GetIO().Fonts);
-	ImGuiIO& sourceIO			= ImGui::GetIO();
-	ImGuiStyle& sourceStyle		= ImGui::GetStyle();
-	{
-		ScopedImguiContext scopedCloneCtx(pContextClone);
-		ImGuiIO& newIO			= ImGui::GetIO();
-		ImGuiStyle& newStyle	= ImGui::GetStyle();
-
-		// Import the style/options settings of current context, into this one
-		memcpy(&newStyle, &sourceStyle, sizeof(newStyle));
-		memcpy(&newIO, &sourceIO, sizeof(newIO));
-		//memcpy(newIO.KeyMap, sourceIO.KeyMap, sizeof(newIO.KeyMap));
-		newIO.InputQueueCharacters.Data		= nullptr;
-		newIO.InputQueueCharacters.Size		= 0;
-		newIO.InputQueueCharacters.Capacity	= 0;
-	}
-	return pContextClone;
-}
-
-//=================================================================================================
 uint8_t GetTexture_BitsPerPixel(eTexFormat eFormat)
 //=================================================================================================
 {

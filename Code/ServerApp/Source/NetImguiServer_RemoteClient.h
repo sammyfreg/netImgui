@@ -59,7 +59,6 @@ struct Client
 	void										Initialize();
 	void										Uninitialize();
 	void										Release();
-	bool										IsValid()const;
 	void										SetName(const char* name);	// Update the displayed name, keeping the same window
 
 	uint32_t									ConvertColor(uint32_t color) const;			// From the client RGBA32 format to the server one
