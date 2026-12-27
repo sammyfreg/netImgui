@@ -89,14 +89,30 @@ void Client::ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame* pFrameData)
 }
 
 //=================================================================================================
+// Client and Server might not use the same RGBA32 format,
+// shuffle bits around to match what is expected on the Server
+//=================================================================================================
+uint32_t Client::ConvertColor(uint32_t color) const
+{
+	if( mRGBA32_A_Mask == 0 ){
+		return color; // Same format, no conversion needed
+	}
+
+	const uint32_t R	= (color >> mRGBA32_R_Shift) & 0xFF;
+	const uint32_t G	= (color >> mRGBA32_G_Shift) & 0xFF;
+	const uint32_t B	= (color >> mRGBA32_B_Shift) & 0xFF;
+	const uint32_t A	= (color >> mRGBA32_A_Shift) & 0xFF;
+	return (R<<IM_COL32_R_SHIFT) | (G<<IM_COL32_G_SHIFT) | (B<<IM_COL32_B_SHIFT) | (A<<IM_COL32_A_SHIFT);
+}
+
+//=================================================================================================
 // Receive a new Texture command, and queue it for the main thread (Communication Thread)
 //=================================================================================================
 void Client::ReceiveTexture(NetImgui::Internal::CmdTexture* pTextureCmd)
 {
 	if( pTextureCmd )
 	{
-		// Mismatch between client and server RGBA32 format,
-		// shuffle bits around to match what is expected on the Server
+		// Texture pixels need the same color conversion as the vertices
 		if( mRGBA32_A_Mask != 0 && pTextureCmd->mFormat == NetImgui::eTexFormat::kTexFmtRGBA8 )
 		{
 			uint32_t texDataSize	= pTextureCmd->mSize - sizeof(NetImgui::Internal::CmdTexture);
@@ -104,11 +120,7 @@ void Client::ReceiveTexture(NetImgui::Internal::CmdTexture* pTextureCmd)
 			uint32_t* pRGBAEnd		= reinterpret_cast<uint32_t*>(pTextureCmd->mpTextureData.Get()+texDataSize);
 			while( pRGBACur < pRGBAEnd )
 			{
-				uint32_t R	= (*pRGBACur >> mRGBA32_R_Shift) & 0xFF;
-				uint32_t G	= (*pRGBACur >> mRGBA32_G_Shift) & 0xFF;
-				uint32_t B	= (*pRGBACur >> mRGBA32_B_Shift) & 0xFF;
-				uint32_t A	= (*pRGBACur >> mRGBA32_A_Shift) & 0xFF;
-				*pRGBACur	= (R<<IM_COL32_R_SHIFT) | (G<<IM_COL32_G_SHIFT) | (B<<IM_COL32_B_SHIFT) | (A<<IM_COL32_A_SHIFT);
+				*pRGBACur	= ConvertColor(*pRGBACur);
 				++pRGBACur;
 			}
 		}
@@ -438,13 +450,31 @@ NetImguiImDrawData*	Client::GetImguiDrawData(ImTextureID EmtpyTextureID)
 }
 
 //=================================================================================================
-// Create a new Dear Imgui DrawData ready to be submitted for rendering
+// Convert the Vertices of a draw group from network command to Dear Imgui Format
+// Note: A template, to not test if colors need converting for every vertex
 //=================================================================================================
-void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame)
+template<bool bConvertColor>
+static void CopyVertices(const Client& client, const NetImgui::Internal::ImguiDrawGroup& drawGroup, ImDrawVert* pVertexDst)
 {
 	constexpr float kUVRangeMin		= static_cast<float>(NetImgui::Internal::ImguiVert::kUvRange_Min);
 	constexpr float kUVRangeMax		= static_cast<float>(NetImgui::Internal::ImguiVert::kUvRange_Max);
 
+	const NetImgui::Internal::ImguiVert* pVertexSrc = drawGroup.mpVertices.Get();
+	for (uint32_t vtxIdx(0); vtxIdx < drawGroup.mVerticeCount; ++vtxIdx)
+	{
+		pVertexDst[vtxIdx].pos.x	= pVertexSrc[vtxIdx].mPos[0] + drawGroup.mReferenceCoord[0];
+		pVertexDst[vtxIdx].pos.y	= pVertexSrc[vtxIdx].mPos[1] + drawGroup.mReferenceCoord[1];
+		pVertexDst[vtxIdx].uv.x		= (static_cast<float>(pVertexSrc[vtxIdx].mUV[0]) * (kUVRangeMax - kUVRangeMin)) / static_cast<float>(0xFFFF) + kUVRangeMin;
+		pVertexDst[vtxIdx].uv.y		= (static_cast<float>(pVertexSrc[vtxIdx].mUV[1]) * (kUVRangeMax - kUVRangeMin)) / static_cast<float>(0xFFFF) + kUVRangeMin;
+		pVertexDst[vtxIdx].col		= bConvertColor ? client.ConvertColor(pVertexSrc[vtxIdx].mColor) : pVertexSrc[vtxIdx].mColor;
+	}
+}
+
+//=================================================================================================
+// Create a new Dear Imgui DrawData ready to be submitted for rendering
+//=================================================================================================
+void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame)
+{
 	if (!pCmdDrawFrame){
 		return;
 	}
@@ -493,36 +523,12 @@ void Client::ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame
 				}
 			}
 
-			// Convert the Vertices from network command to Dear Imgui Format
-			const NetImgui::Internal::ImguiVert* pVertexSrc = drawGroup.mpVertices.Get();
-			// Default behaviour, no vertex color format needed
-			if( mRGBA32_A_Mask == 0 )
-			{
-				for (uint32_t vtxIdx(0); vtxIdx < drawGroup.mVerticeCount; ++vtxIdx)
-				{
-					pVertexDst[vtxIdx].pos.x	= pVertexSrc[vtxIdx].mPos[0] + drawGroup.mReferenceCoord[0];
-					pVertexDst[vtxIdx].pos.y	= pVertexSrc[vtxIdx].mPos[1] + drawGroup.mReferenceCoord[1];
-					pVertexDst[vtxIdx].uv.x		= (static_cast<float>(pVertexSrc[vtxIdx].mUV[0]) * (kUVRangeMax - kUVRangeMin)) / static_cast<float>(0xFFFF) + kUVRangeMin;
-					pVertexDst[vtxIdx].uv.y		= (static_cast<float>(pVertexSrc[vtxIdx].mUV[1]) * (kUVRangeMax - kUVRangeMin)) / static_cast<float>(0xFFFF) + kUVRangeMin;
-					pVertexDst[vtxIdx].col		= pVertexSrc[vtxIdx].mColor;
-				}
+			// Convert the Vertices
+			if( mRGBA32_A_Mask == 0 ){
+				CopyVertices<false>(*this, drawGroup, pVertexDst);
 			}
-			// Client and Server do not use the same RGBA format, shift bits around
-			else
-			{
-				for (uint32_t vtxIdx(0); vtxIdx < drawGroup.mVerticeCount; ++vtxIdx)
-				{
-					pVertexDst[vtxIdx].pos.x	= pVertexSrc[vtxIdx].mPos[0] + drawGroup.mReferenceCoord[0];
-					pVertexDst[vtxIdx].pos.y	= pVertexSrc[vtxIdx].mPos[1] + drawGroup.mReferenceCoord[1];
-					pVertexDst[vtxIdx].uv.x		= (static_cast<float>(pVertexSrc[vtxIdx].mUV[0]) * (kUVRangeMax - kUVRangeMin)) / static_cast<float>(0xFFFF) + kUVRangeMin;
-					pVertexDst[vtxIdx].uv.y		= (static_cast<float>(pVertexSrc[vtxIdx].mUV[1]) * (kUVRangeMax - kUVRangeMin)) / static_cast<float>(0xFFFF) + kUVRangeMin;
-					const uint32_t Color		= pVertexSrc[vtxIdx].mColor;
-					uint32_t R					= (Color >> mRGBA32_R_Shift) & 0xFF;
-					uint32_t G					= (Color >> mRGBA32_G_Shift) & 0xFF;
-					uint32_t B					= (Color >> mRGBA32_B_Shift) & 0xFF;
-					uint32_t A					= (Color >> mRGBA32_A_Shift) & 0xFF;
-					pVertexDst[vtxIdx].col		= (R<<IM_COL32_R_SHIFT) | (G<<IM_COL32_G_SHIFT) | (B<<IM_COL32_B_SHIFT) | (A<<IM_COL32_A_SHIFT);
-				}
+			else{
+				CopyVertices<true>(*this, drawGroup, pVertexDst);
 			}
 
 			// Convert the Draws from network command to Dear Imgui Format

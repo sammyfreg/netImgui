@@ -414,6 +414,17 @@ void Test_ColorFormat()
 	ConnectClient(client);
 	REQUIRE(client.SendFrame(kColorA));
 	CHECK(ServerWaitUntil([](){ return GetFrameColor() == kColorA_BGRA; }));
+
+	// Texture pixels are converted too
+	constexpr uint64_t kTexID(1001);
+	auto findTexture = [&]()->App::ServerTexture*
+	{
+		auto it = GetServerClient().mTextureTable.find(kTexID);
+		return it != GetServerClient().mTextureTable.end() ? it->second : nullptr;
+	};
+	REQUIRE(client.SendTexture(kTexID, Internal::CmdTexture::eType::Create, kColorA, 8));
+	CHECK(ServerWaitUntil([&](){ return findTexture() && findTexture()->mTexData.Status == ImTextureStatus_OK; }));
+	CHECK(findTexture() && *reinterpret_cast<const uint32_t*>(findTexture()->mTexData.GetPixelsAt(7, 7)) == kColorA_BGRA);
 	ServerShutdown();
 }
 

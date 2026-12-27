@@ -62,6 +62,7 @@ struct Client
 	bool										IsValid()const;
 	void										SetName(const char* name);	// Update the displayed name, keeping the same window
 
+	uint32_t									ConvertColor(uint32_t color) const;			// From the client RGBA32 format to the server one
 	void										ReceiveTexture(NetImgui::Internal::CmdTexture*);
 	void										ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame*);
 	void										ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame);
