@@ -240,7 +240,7 @@ void StringCopy(char (&output)[charCount], const char* pSrc, size_t srcCharCount
 
 	size_t charToCopyCount = charCount < srcCharCount + 1 ? charCount : srcCharCount + 1;
 	strncpy(output, pSrc, charToCopyCount - 1);
-	output[charCount - 1] = 0;
+	output[charToCopyCount - 1] = 0;
 
 #if defined(_MSC_VER) && defined(__clang__)
 	#pragma clang diagnostic pop
