@@ -34,6 +34,7 @@
 #define HAL_Startup					HAL_Startup_Unused
 #define HAL_GetUserSettingFolder	HAL_GetUserSettingFolder_Unused
 #define HAL_GetClipboardUpdated		HAL_GetClipboardUpdated_Unused
+#include "NetImguiServer_HAL_Windows.cpp"
 #include "Win32DX11/NetImguiServer_HAL_win32.cpp"
 #undef HAL_Startup
 #undef HAL_GetUserSettingFolder
