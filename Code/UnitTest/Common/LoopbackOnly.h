@@ -3,8 +3,9 @@
 //=================================================================================================
 // LOOPBACK ONLY
 //-------------------------------------------------------------------------------------------------
-// NetImgui listens on 'INADDR_ANY' (every network interfaces), which triggers a Windows Firewall
-// prompt. Replaces it with 127.0.0.1, so tests are never reachable from the network.
+// NetImgui listens on 'INADDR_ANY' and 'in6addr_any' (every network interfaces), which triggers a
+// Windows Firewall prompt. Replaces them with 127.0.0.1 and ::1, so tests are never reachable from
+// the network.
 //
 // Must be included before 'NetImgui_Api.h'
 //=================================================================================================
@@ -19,3 +20,5 @@
 #endif
 #undef INADDR_ANY
 #define INADDR_ANY 0x0100007F	// In network order
+#undef in6addr_any
+#define in6addr_any in6addr_loopback

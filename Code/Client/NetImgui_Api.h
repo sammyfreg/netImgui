@@ -176,7 +176,7 @@ NETIMGUI_API	void				Shutdown();
 //			thread start function instead (Look at ClientExample 'CustomCommunicationThread').
 //-------------------------------------------------------------------------------------------------
 // clientName			: Client name displayed in the Server's clients list
-// serverHost			: NetImgui Server Application address (Ex1: 127.0.0.2, Ex2: localhost)
+// serverHost			: NetImgui Server Application address (Ex1: 127.0.0.2, Ex2: localhost, Ex3: ::1)
 // serverPort			: PortID of the NetImgui Server application to connect to
 // clientPort			: PortID this Client should wait for connection from Server application
 // threadFunction		: User provided function to launch new networking thread.

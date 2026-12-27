@@ -333,7 +333,7 @@ void Popup_ClientConfigEdit()
 			// --- IP Address ---
 			ImGui::InputText("Host Name", gPopup_ClientConfig_pConfig->mHostName, sizeof(gPopup_ClientConfig_pConfig->mHostName));
 			if( ImGui::IsItemHovered() ){
-				ImGui::SetTooltip("IP address or name of the host to reach");
+				ImGui::SetTooltip("IP address (IPv4 or IPv6) or name of the host to reach");
 			}
 
 			// --- Port ---

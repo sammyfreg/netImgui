@@ -822,6 +822,40 @@ void Test_ConnectOutRefused()
 	ServerShutdown();
 }
 
+// Same port reached with an IPv4 or IPv6 address, in both connection directions
+void Test_ConnectIPv6()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	if( !IsIPv6Available() ){
+		return;
+	}
+
+	// Client reaching the server
+	for(const char* host : {"::1", "127.0.0.1"})
+	{
+		CHECK(client.Connect(Config::Server::sPort, host));
+		CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
+		CHECK(GetServerClient().mConnectHost[0] != 0);
+		CHECK(GetServerClient().mConnectPort != 0);
+		REQUIRE(client.SendFrame(kColorA));
+		CHECK(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
+		DisconnectClient(client);
+	}
+
+	// Server reaching the client, with an address received from the commandline
+	REQUIRE(client.Listen());
+	const std::string cmdline = "::1;" + std::to_string(client.mPort);
+	CHECK(App::AddTransientClientConfigFromString(cmdline.c_str()));
+	CHECK(strcmp(GetClientConfig().mHostName, "::1") == 0);
+	CHECK(GetClientConfig().mHostPort == client.mPort);
+	CHECK(client.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
+	CHECK(GetServerClient().mConnectPort == static_cast<int>(client.mPort));
+	ServerShutdown();
+}
+
 //=================================================================================================
 // TESTS : Several clients at once
 //=================================================================================================
@@ -1840,6 +1874,7 @@ const Test kTests[] =
 	{"ConnectOut",					Test_ConnectOut,					"Connect to a client only on request", kExit_Success},
 	{"ConnectOutAuto",				Test_ConnectOutAuto,				"Connect to a client automatically, except after a disconnect by the user", kExit_Success},
 	{"ConnectOutRefused",			Test_ConnectOutRefused,				"Report why a client refused the connection, and take it over on request", kExit_Success},
+	{"ConnectIPv6",					Test_ConnectIPv6,					"Connect both ways over IPv6, while still accepting IPv4", kExit_Success},
 	{"MultipleClients",				Test_MultipleClients,				"Clients never affect the content of each other", kExit_Success},
 	{"MultipleClientsInput",		Test_MultipleClientsInput,			"Only the selected client receives the inputs", kExit_Success},
 	{"ServerFull",					Test_ServerFull,					"Clients over the limit are refused, until there is room for them", kExit_Success},
