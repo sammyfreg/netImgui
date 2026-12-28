@@ -553,6 +553,31 @@ void Test_ConnectFromApp()
 	ClientShutdown();
 }
 
+// Client uses the next available port, when others are already listening on the ones it wants
+void Test_ConnectFromAppPortTaken()
+{
+	FakeServer server, other1, other2;
+	ClientStartup();
+	REQUIRE(other1.Listen());
+	other2.mPort = other1.mPort + 1;
+	REQUIRE(other2.Listen());
+
+	// Enough ports are tried by default
+	CHECK(NetImgui::ConnectFromApp("TestClient", other1.mPort));
+	ConnectToClient(server, other1.mPort + 2);
+	server.CloseClient();
+
+	// Value set by the application
+	NetImgui::SetClientPortRetry(0);
+	CHECK(!NetImgui::ConnectFromApp("TestClient", other1.mPort));
+	NetImgui::SetClientPortRetry(1);
+	CHECK(!NetImgui::ConnectFromApp("TestClient", other1.mPort));
+	NetImgui::SetClientPortRetry(2);
+	CHECK(NetImgui::ConnectFromApp("TestClient", other1.mPort));
+	ConnectToClient(server, other1.mPort + 2);
+	ClientShutdown();
+}
+
 void Test_ConnectFromAppTakeover()
 {
 	constexpr uint8_t kFlagForce		= static_cast<uint8_t>(Internal::CmdVersion::eFlags::ConnectForce);
@@ -623,6 +648,47 @@ void ConnectionReplaced(bool bForced)
 }
 void Test_TextureTakeover()			{ ConnectionReplaced(true); }
 void Test_TextureQuickReconnect()	{ ConnectionReplaced(false); }
+// Same port reached with an IPv4 or IPv6 address, in both connection directions
+void Test_ConnectIPv6()
+{
+	FakeServer server;
+	ClientStartup();
+	if( !IsIPv6Available() ){
+		return;
+	}
+
+	// Client reaching the server
+	REQUIRE(server.Listen());
+	for(const char* host : {"::1", "127.0.0.1", "localhost"})
+	{
+		CHECK(NetImgui::ConnectToApp("TestClient", host, server.mPort));
+		CHECK(server.AcceptAndHandshake());
+		CHECK(WaitUntil([](){ return NetImgui::IsConnected(); }));
+		SendInput(server);
+		ExchangeFrame(server, host);
+		NetImgui::Disconnect();
+		CHECK(WaitUntil([](){ return !NetImgui::IsConnected(); }));
+	}
+	server.StopListening();
+	CHECK(!NetImgui::ConnectToApp("TestClient", "::1", server.mPort));
+
+	// Server reaching the client
+	const uint32_t port = GetFreePort();
+	NetImgui::ConnectFromApp("TestClient", port);
+	for(const char* host : {"::1", "127.0.0.1", "::1"})
+	{
+		CHECK(server.Connect(port, host));
+		CHECK(WaitUntil([](){ return NetImgui::IsConnected(); }));
+		SendInput(server);
+		ExchangeFrame(server, host);
+		server.CloseClient();
+		CHECK(WaitUntil([](){ return !NetImgui::IsConnected(); }));
+	}
+	NetImgui::Disconnect();
+	CHECK(!server.Connect(port, "::1"));
+	ClientShutdown();
+}
+
 //=================================================================================================
 // TESTS : Invalid data
 //=================================================================================================
@@ -970,7 +1036,9 @@ const Test kTests[] =
 	{"Clipboard",					Test_Clipboard,						"Clipboard is shared both ways, and local one is restored after disconnecting", kExit_Success},
 	{"Background",					Test_Background,					"Background settings are sent on change, and to each new server", kExit_Success},
 	{"ConnectFromApp",				Test_ConnectFromApp,				"Wait for a server connection, again after each disconnect", kExit_Success},
+	{"ConnectFromAppPortTaken",		Test_ConnectFromAppPortTaken,		"Wait for a server connection on the next port available, when the wanted one is taken", kExit_Success},
 	{"ConnectFromAppTakeover",		Test_ConnectFromAppTakeover,		"Connected client only accepts another server when allowed to", kExit_Success},
+	{"ConnectIPv6",					Test_ConnectIPv6,					"Connect both ways over IPv6, while still accepting IPv4", kExit_Success},
 	{"TextureTakeover",				Test_TextureTakeover,				"New server taking over receives every existing texture", kExit_Success},
 	{"TextureQuickReconnect",		Test_TextureQuickReconnect,			"New server receives every existing texture, without a frame drawn while disconnected", kExit_Success},
 	{"InvalidCommand",				Test_InvalidCommand,				"Unexpected commands are ignored, and interrupted ones end the connection", kExit_Success},

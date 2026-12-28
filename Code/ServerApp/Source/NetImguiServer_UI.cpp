@@ -166,7 +166,7 @@ void Popup_ConfirmDisconnect()
 			{
 				client.mbDisconnectPending	= true;
 				pendingDisconnectOpen		= false;
-				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(client.mClientConfigID, true);
+				NetImguiServer::Config::Client::SetProperty_PortSuspended(client.mClientConfigID, static_cast<uint32_t>(client.mConnectPort), true);
 			}
 			ImGui::EndPopup();
 		}
@@ -333,13 +333,16 @@ void Popup_ClientConfigEdit()
 			// --- IP Address ---
 			ImGui::InputText("Host Name", gPopup_ClientConfig_pConfig->mHostName, sizeof(gPopup_ClientConfig_pConfig->mHostName));
 			if( ImGui::IsItemHovered() ){
-				ImGui::SetTooltip("IP address or name of the host to reach");
+				ImGui::SetTooltip("IP address (IPv4 or IPv6) or name of the host to reach");
 			}
 
 			// --- Port ---
 			int port = static_cast<int>(gPopup_ClientConfig_pConfig->mHostPort);
 			if( ImGui::InputInt("Host Port", &port, 1, 100, ImGuiInputTextFlags_None) ){
 				gPopup_ClientConfig_pConfig->mHostPort = std::min<int>(0xFFFF, std::max<int>(1, port));
+			}
+			if( ImGui::IsItemHovered() ){
+				ImGui::SetTooltip("Port the client is waiting on. The next %i ports are also tried, since a client uses them when its port is taken.", NETIMGUI_CLIENT_PORT_RETRY);
 			}
 			ImGui::SameLine();
 			if (ImGui::Button("Default")){
@@ -694,11 +697,17 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 		ClientInfoTooltip(*pClient);
 	}
 
-	ImGui::SameLine(); ImGui::Text("(%s)", pClientConfig ? pClientConfig->mClientName : "No Config");
+	ImGui::SameLine();
+	if( pClient && pClientConfig ){
+		ImGui::Text("(%s #%u)", pClientConfig->mClientName, pClient->mConfigClientNumber);
+	}
+	else{
+		ImGui::Text("(%s)", pClientConfig ? pClientConfig->mClientName : "No Config");
+	}
 	ImGui::TableNextColumn();
 
 	// Hostname info IP/Port
-	ImGui::Text("%s : %i", pClientConfig ? pClientConfig->mHostName : pClient ? pClient->mConnectHost : "", pClientConfig ? pClientConfig->mHostPort : pClient ? pClient->mConnectPort : 0);
+	ImGui::Text("%s : %i", pClientConfig ? pClientConfig->mHostName : pClient ? pClient->mConnectHost : "", pClient ? pClient->mConnectPort : pClientConfig ? static_cast<int>(pClientConfig->mHostPort) : 0);
 	if( ImGui::IsItemHovered() && pClient ){
 		ImGui::SetTooltip("Communications assigned port: %i", pClient->mConnectPort );
 	}
@@ -743,7 +752,7 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 	}
 	else if( pClientConfig )
 	{
-		if( pClientConfig->IsConnecting() )
+		if( !pClient && pClientConfig->IsConnecting() )
 		{
 			ImGui::SetNextItemWidth(kButtonWidth);
 			ImGui::TextUnformatted("(Connecting)");
@@ -752,12 +761,15 @@ void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetI
 			ImGui::SetNextItemWidth(kButtonWidth);
 			ImGui::TextUnformatted("(Request)");
 		}
-		else if (!pClientConfig->IsConnected() && !pClientConfig->mConnectRequest && !pClientConfig->mConnectForce)
+		else if( !pClient )
 		{
-			if( ConfigStatus ==	NetImguiServer::Config::Client::eStatus::Disconnected )
+			if( ConfigStatus ==	NetImguiServer::Config::Client::eStatus::Disconnected || pClientConfig->IsConnected() )
 			{
 				if( ImGui::Button("Connect", ImVec2(kButtonWidth,0 )) ){
 					NetImguiServer::Config::Client::SetProperty_ConnectRequest(pClientConfig->mRuntimeID, true, false);
+				}
+				if( pClientConfig->IsConnected() ){
+					ImGui::SetItemTooltip("Look for other clients using the next ports");
 				}
 			}
 			else if( ConfigStatus == NetImguiServer::Config::Client::eStatus::Available )
@@ -831,11 +843,11 @@ void DrawImguiContent_MainMenu_Clients()
 		}
 		ImGui::PopID();
 
-		// Finally, display unconnected client configs
+		// Finally, display unconnected client configs, and the connected ones that need a user request to find other clients
 		ImGui::PushID("ConfigUnconnected");
 		for (int i = 0; NetImguiServer::Config::Client::GetConfigByIndex(i, clientConfig); ++i)
 		{
-			if( !clientConfig.IsConnected() ){
+			if( !clientConfig.IsConnected() || (!clientConfig.mConnectAuto && !clientConfig.IsTransient()) ){
 				ImGui::PushID(i);
 				DrawImguiContent_MainMenu_Clients_Entry(nullptr, &clientConfig);
 				ImGui::PopID();

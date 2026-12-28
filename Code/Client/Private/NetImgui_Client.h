@@ -150,6 +150,8 @@ struct ClientInfo
 	std::atomic<bool>					mServerCompressionEnabled	= {false};	// If Server would like compression to be enabled (mClientCompressionMode value can override this value)
 	std::atomic<bool>					mServerCompressionSkip		= {false};	// Force ignore compression setting for 1 frame
 	uint8_t								mPADDING[1]					= {};		// Aligns the next member
+	uint32_t							mClientPortRetry			= NETIMGUI_CLIENT_PORT_RETRY;	// Additional ports 'ConnectFromApp' can try
+	uint8_t								mPADDING2[4]				= {};		// Aligns the next member
 	float								mFontSavedScaling			= {0.f};	// Original Font scaling before our override between NewFrame / EndFrame
 	std::atomic<float>					mFontServerScale			= {1.f};	// Desired Font DPI Scaling by the NetImgui Server
 	std::atomic<float>					mDesiredFps					= {30.f};	// How often we should update the remote drawing. Received from server

@@ -56,10 +56,10 @@ public:
 	}
 
 	// Reach a client waiting for a connection
-	bool Connect(uint32_t port)
+	bool Connect(uint32_t port, const char* host = "127.0.0.1")
 	{
 		CloseClient();
-		mpSocket = Network::Connect("127.0.0.1", port);
+		mpSocket = Network::Connect(host, port);
 		return mpSocket && Handshake();
 	}
 

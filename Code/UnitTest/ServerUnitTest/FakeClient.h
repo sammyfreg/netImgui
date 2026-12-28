@@ -29,10 +29,10 @@ public:
 	//---------------------------------------------------------------------------------------------
 	// Open a connection, without answering the server
 	//---------------------------------------------------------------------------------------------
-	bool ConnectSilent(uint32_t port)
+	bool ConnectSilent(uint32_t port, const char* host = "127.0.0.1")
 	{
 		CloseConnection();
-		mpSocket = Network::Connect("127.0.0.1", port);
+		mpSocket = Network::Connect(host, port);
 		return mpSocket != nullptr;
 	}
 
@@ -45,9 +45,9 @@ public:
 		return Receive(mServerVersion, timeoutMs) && Send(mVersion);
 	}
 
-	bool Connect(uint32_t port)
+	bool Connect(uint32_t port, const char* host = "127.0.0.1")
 	{
-		return ConnectSilent(port) && Handshake();
+		return ConnectSilent(port, host) && Handshake();
 	}
 
 	// Server reaching us

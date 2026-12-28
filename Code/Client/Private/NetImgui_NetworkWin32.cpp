@@ -35,7 +35,8 @@ struct SocketInfo
 	}
 
 	static constexpr int32_t kSendSizeMax = 1024*1024;	// Limit tx data to avoid socket error on large amount (texture)
-	SOCKET mSocket;
+	SOCKET		mSocket;						// Must stay first, 'HAL_GetSocketInfo' reads it
+	SocketInfo*	mpListenIPv6	= nullptr;	// Only on a listening IPv4 socket: its IPv6 counterpart (when available)
 };
 
 //=================================================================================================
@@ -65,67 +66,87 @@ SocketInfo* Connect(const char* ServerHost, uint32_t ServerPort)
 {
 	const timeval kConnectTimeout	= {1, 0}; // Waiting 1 seconds before failing connection attempt
 	u_long kNonBlocking				= true;
+	char		zPortName[32]		= {};
+	addrinfo	hints				= {};
+	addrinfo*	pResults			= nullptr;
+	SocketInfo* pSocketInfo			= nullptr;
+	bool		bTriedIPv4			= false;
 
-	SOCKET ClientSocket = socket(AF_INET, SOCK_STREAM, 0);
-	if(ClientSocket == INVALID_SOCKET)
+	hints.ai_family					= AF_UNSPEC; // Allow IPv4 or IPv6
+	hints.ai_socktype				= SOCK_STREAM;
+	NetImgui::Internal::StringFormat(zPortName, "%u", ServerPort);
+	if( getaddrinfo(ServerHost, zPortName, &hints, &pResults) != 0 ){
 		return nullptr;
+	}
 
-	char		zPortName[32]	= {};
-	addrinfo*	pResults		= nullptr;
-	SocketInfo* pSocketInfo		= nullptr;
-	NetImgui::Internal::StringFormat(zPortName, "%i", ServerPort);
-	getaddrinfo(ServerHost, zPortName, nullptr, &pResults);
-	addrinfo*	pResultCur		= pResults;
-	fd_set		SocketSet;
-
-	ioctlsocket(ClientSocket, static_cast<long>(FIONBIO), &kNonBlocking);
-	while( pResultCur && !pSocketInfo )
+	// Try IPv4 addresses first, then IPv6 ones
+	for(int family : {AF_INET, AF_INET6})
 	{
-		int Result		= connect(ClientSocket, pResultCur->ai_addr, static_cast<int>(pResultCur->ai_addrlen));
-		bool Connected	= Result != SOCKET_ERROR;
-
-		// Not connected yet, wait some time before bailing out
-		if( Result == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK )
+		for(addrinfo* pResultCur = pResults; pResultCur && !pSocketInfo; pResultCur = pResultCur->ai_next)
 		{
-			FD_ZERO(&SocketSet);
-			FD_SET(ClientSocket, &SocketSet);
-			Result		= select(0, nullptr, &SocketSet, nullptr, &kConnectTimeout);
-			Connected	= Result == 1; // when 1 socket ready for write, otherwise it's -1 or 0
-		}
+			if( pResultCur->ai_family != family ){
+				continue;
+			}
 
-		if( Connected )
-		{
-			pSocketInfo = netImguiNew<SocketInfo>(ClientSocket);
-		}
+			// 'localhost' gives both loopback addresses. NetImgui always listens on the IPv4 one,
+			// so when it failed, there's no need to spend another timeout on the IPv6 one
+			if( family == AF_INET6 && bTriedIPv4 && IN6_IS_ADDR_LOOPBACK(&reinterpret_cast<const sockaddr_in6*>(pResultCur->ai_addr)->sin6_addr) ){
+				continue;
+			}
 
-		pResultCur = pResultCur->ai_next;
+			// A socket only supports 1 address family, and can't be used again after a failed attempt
+			SOCKET ClientSocket = socket(pResultCur->ai_family, pResultCur->ai_socktype, pResultCur->ai_protocol);
+			if( ClientSocket == INVALID_SOCKET ){
+				continue;
+			}
+
+			ioctlsocket(ClientSocket, static_cast<long>(FIONBIO), &kNonBlocking);
+			int Result		= connect(ClientSocket, pResultCur->ai_addr, static_cast<int>(pResultCur->ai_addrlen));
+			bool Connected	= Result != SOCKET_ERROR;
+			bTriedIPv4		|= family == AF_INET;
+
+			// Not connected yet, wait some time before bailing out
+			if( Result == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK )
+			{
+				fd_set SocketSet;
+				FD_ZERO(&SocketSet);
+				FD_SET(ClientSocket, &SocketSet);
+				Result		= select(0, nullptr, &SocketSet, nullptr, &kConnectTimeout);
+				Connected	= Result == 1; // when 1 socket ready for write, otherwise it's -1 or 0
+			}
+
+			if( Connected ){
+				pSocketInfo = netImguiNew<SocketInfo>(ClientSocket);
+			}
+			else{
+				closesocket(ClientSocket);
+			}
+		}
 	}
 	freeaddrinfo(pResults);
-	if( !pSocketInfo )
-	{
-		closesocket(ClientSocket);
-	}
 	return pSocketInfo;
 }
 
 //=================================================================================================
-// Start waiting for connection request on this socket
+// Open a listening socket on an IPv4 or IPv6 address
 //=================================================================================================
-SocketInfo* ListenStart(uint32_t ListenPort)
+static SocketInfo* ListenOpen(const sockaddr* pAddress, int addressSize)
 {
-	SOCKET ListenSocket = INVALID_SOCKET;
-	if( (ListenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) != INVALID_SOCKET )
+	SOCKET ListenSocket = socket(pAddress->sa_family, SOCK_STREAM, IPPROTO_TCP);
+	if( ListenSocket != INVALID_SOCKET )
 	{
-		sockaddr_in server;
-		server.sin_family		= AF_INET;
-		server.sin_addr.s_addr	= INADDR_ANY;
-		server.sin_port			= htons(static_cast<USHORT>(ListenPort));
+		// IPv4 has its own socket, don't let the IPv6 one handle it too
+		if( pAddress->sa_family == AF_INET6 )
+		{
+			constexpr DWORD kIPv6Only = 1;
+			setsockopt(ListenSocket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&kIPv6Only), sizeof(kIPv6Only));
+		}
 
 	#if NETIMGUI_FORCE_TCP_LISTEN_BINDING
 		constexpr BOOL ReUseAdrValue(true);
 		setsockopt(ListenSocket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&ReUseAdrValue), sizeof(ReUseAdrValue));
 	#endif
-		if(	bind(ListenSocket, reinterpret_cast<sockaddr*>(&server), sizeof(server)) != SOCKET_ERROR &&
+		if(	bind(ListenSocket, pAddress, addressSize) != SOCKET_ERROR &&
 			listen(ListenSocket, 0) != SOCKET_ERROR )
 		{
 			return netImguiNew<SocketInfo>(ListenSocket);
@@ -136,19 +157,39 @@ SocketInfo* ListenStart(uint32_t ListenPort)
 }
 
 //=================================================================================================
+// Start waiting for connection request on this port, for both IPv4 and IPv6 (when available)
+//=================================================================================================
+SocketInfo* ListenStart(uint32_t ListenPort)
+{
+	sockaddr_in addressIPv4			= {};
+	addressIPv4.sin_family			= AF_INET;
+	addressIPv4.sin_addr.s_addr		= INADDR_ANY;
+	addressIPv4.sin_port			= htons(static_cast<USHORT>(ListenPort));
+	SocketInfo* pListenSocket		= ListenOpen(reinterpret_cast<const sockaddr*>(&addressIPv4), sizeof(addressIPv4));
+	if( pListenSocket )
+	{
+		sockaddr_in6 addressIPv6	= {};
+		addressIPv6.sin6_family		= AF_INET6;
+		addressIPv6.sin6_addr		= in6addr_any;
+		addressIPv6.sin6_port		= htons(static_cast<USHORT>(ListenPort));
+		pListenSocket->mpListenIPv6	= ListenOpen(reinterpret_cast<const sockaddr*>(&addressIPv6), sizeof(addressIPv6));
+	}
+	return pListenSocket;
+}
+
+//=================================================================================================
 // Establish a new connection to a remote request
 //=================================================================================================
 SocketInfo* ListenConnect(SocketInfo* ListenSocket)
 {
 	if( ListenSocket )
 	{
-		sockaddr ClientAddress;
-		int	Size(sizeof(ClientAddress));
-		SOCKET ClientSocket = accept(ListenSocket->mSocket, &ClientAddress, &Size);
+		SOCKET ClientSocket = accept(ListenSocket->mSocket, nullptr, nullptr);
 		if (ClientSocket != INVALID_SOCKET)
 		{
 			return netImguiNew<SocketInfo>(ClientSocket);
 		}
+		return ListenConnect(ListenSocket->mpListenIPv6);
 	}
 	return nullptr;
 }
@@ -160,6 +201,7 @@ void Disconnect(SocketInfo* pClientSocket)
 {
 	if( pClientSocket )
 	{
+		Disconnect(pClientSocket->mpListenIPv6);
 		shutdown(pClientSocket->mSocket, SD_BOTH);
 		closesocket(pClientSocket->mSocket);
 		netImguiDelete(pClientSocket);

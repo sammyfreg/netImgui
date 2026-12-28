@@ -52,6 +52,27 @@ inline uint32_t GetFreePort()
 }
 
 //=================================================================================================
+// False when IPv6 is disabled on this computer, tests relying on it should then be skipped
+//=================================================================================================
+inline bool IsIPv6Available()
+{
+	auto testSocket			= socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
+	sockaddr_in6 address	= {};
+	address.sin6_family		= AF_INET6;
+	address.sin6_addr		= in6addr_loopback;
+	const bool bAvailable	= bind(testSocket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
+#if NETIMGUI_WINSOCKET_ENABLED
+	closesocket(testSocket);
+#else
+	close(testSocket);
+#endif
+	if( !bAvailable ){
+		printf("         Skipped, IPv6 is not available\n");
+	}
+	return bAvailable;
+}
+
+//=================================================================================================
 class FakePeer
 //=================================================================================================
 {

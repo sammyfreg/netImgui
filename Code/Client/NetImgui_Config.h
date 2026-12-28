@@ -59,4 +59,5 @@ namespace NetImgui
 //=================================================================================================
 //#define NETIMGUI_IMGUI_CALLBACK_ENABLED		(IMGUI_VERSION_NUM >= 18100)	// Not supported pre Dear ImGui 1.81
 //#define NETIMGUI_FORCE_TCP_LISTEN_BINDING		0								// Doesn't seem to be needed on Window/Linux
+//#define NETIMGUI_CLIENT_PORT_RETRY			10								// Additional ports a Client tries listening on, and Server looks for clients on
 //#define NETIMGUI_API							IMGUI_API						// Use same value as defined by Dear ImGui by default

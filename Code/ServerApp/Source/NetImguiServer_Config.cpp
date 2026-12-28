@@ -101,8 +101,9 @@ Client::Client()
 , mConnectAuto(false)
 , mConnectRequest(false)
 , mConnectForce(false)
-, mConnectAutoSuspended(false)
+, mSuspendedPorts(0)
 , mConnectStatus(eStatus::Disconnected)
+, mConnectPort(0)
 {
 	NetImgui::Internal::StringCopy(mClientName, "New Client");
 	NetImgui::Internal::StringCopy(mHostName, "localhost");
@@ -133,7 +134,11 @@ void Client::SetConfig(const Client& config)
 	}
 
 	// Update the entry
+	const bool bSameAddress = gConfigList[index]->mHostPort == config.mHostPort && strcmp(gConfigList[index]->mHostName, config.mHostName) == 0;
 	*gConfigList[index] = config;
+	if( !bSameAddress ){
+		gConfigList[index]->mSuspendedPorts = 0; // These clients were at the previous address
+	}
 	gConfigList[index]->mRuntimeID = (config.mRuntimeID == kInvalidRuntimeID ? gRuntimeID++ : config.mRuntimeID);
 }
 
@@ -215,8 +220,8 @@ void Client::SetProperty_ConnectAuto(uint32_t configID, bool value)
 	std::lock_guard<std::mutex> guard(gConfigLock);
 	int index = FindClientIndex(configID);
 	if (index != -1){
-		gConfigList[index]->mConnectAuto			= value;
-		gConfigList[index]->mConnectAutoSuspended	= false;
+		gConfigList[index]->mConnectAuto	= value;
+		gConfigList[index]->mSuspendedPorts	= 0;
 	}
 }
 
@@ -231,20 +236,32 @@ void Client::SetProperty_ConnectRequest(uint32_t configID, bool value, bool forc
 		gConfigList[index]->mConnectForce		= value && force;
 		gConfigList[index]->mConnectLastTime	= std::chrono::steady_clock::now();
 		if (value){
-			gConfigList[index]->mConnectAutoSuspended = false;
+			gConfigList[index]->mSuspendedPorts = 0;
 		}
 	}
 }
 
 //=================================================================================================
-void Client::SetProperty_ConnectAutoSuspended(uint32_t configID, bool value)
+void Client::SetProperty_PortSuspended(uint32_t configID, uint32_t port, bool value)
+//=================================================================================================
+{
+	static_assert(NETIMGUI_CLIENT_PORT_RETRY >= 0 && NETIMGUI_CLIENT_PORT_RETRY < 64, "'mSuspendedPorts' only has 1 bit per port");
+	std::lock_guard<std::mutex> guard(gConfigLock);
+	int index = FindClientIndex(configID);
+	if (index != -1 && gConfigList[index]->IsPortInRange(port)){
+		const uint64_t portMask					= 1ull << (port - gConfigList[index]->mHostPort);
+		gConfigList[index]->mSuspendedPorts		= value ? gConfigList[index]->mSuspendedPorts | portMask : gConfigList[index]->mSuspendedPorts & ~portMask;
+	}
+}
+
+//=================================================================================================
+void Client::SetProperty_ConnectPort(uint32_t configID, uint32_t port)
 //=================================================================================================
 {
 	std::lock_guard<std::mutex> guard(gConfigLock);
 	int index = FindClientIndex(configID);
-	if (index != -1){
-		gConfigList[index]->mConnectAutoSuspended	= value;
-		gConfigList[index]->mConnectLastTime		= std::chrono::steady_clock::now();
+	if( index != -1 ){
+		gConfigList[index]->mConnectPort = port;
 	}
 }
 

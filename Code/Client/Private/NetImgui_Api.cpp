@@ -118,14 +118,21 @@ bool ConnectToApp(const char* clientName, const char* ServerHost, uint32_t serve
 }
 
 //=================================================================================================
-bool ConnectFromApp(const char* clientName, uint32_t serverPort, ThreadFunctPtr threadFunction, FontCreateFuncPtr FontCreateFunction)
+bool ConnectFromApp(const char* clientName, uint32_t clientPort, ThreadFunctPtr threadFunction, FontCreateFuncPtr FontCreateFunction)
 //=================================================================================================
 {
 	Client::ClientInfo* pClient		= PrepareConnection(clientName, FontCreateFunction);
 	if (!pClient) return false;
 
 	Client::ClientInfo& client		= *pClient;
-	client.mpSocketPending			= Network::ListenStart(serverPort);
+
+	// Use the first port available, starting with the requested one
+	constexpr uint32_t kPortMax		= 0xFFFF;
+	Network::SocketInfo* pListen	= Network::ListenStart(clientPort);
+	for(uint32_t i(1); pListen == nullptr && i <= client.mClientPortRetry && clientPort + i <= kPortMax; ++i){
+		pListen						= Network::ListenStart(clientPort + i);
+	}
+	client.mpSocketPending			= pListen;
 	client.mThreadFunction			= (threadFunction == nullptr) ? DefaultStartCommunicationThread : threadFunction;
 	const bool bStarted				= client.mpSocketPending.load() != nullptr;
 	if (bStarted)
@@ -549,6 +556,16 @@ void SetFocusOnConnect(bool focusOnConnect)
 
 	Client::ClientInfo& client	= *gpClientInfo;
 	client.mFocusOnConnect		= focusOnConnect;
+}
+
+//=================================================================================================
+void SetClientPortRetry(uint32_t portRetryCount)
+//=================================================================================================
+{
+	if (!gpClientInfo) return;
+
+	Client::ClientInfo& client	= *gpClientInfo;
+	client.mClientPortRetry		= portRetryCount;
 }
 
 //=================================================================================================

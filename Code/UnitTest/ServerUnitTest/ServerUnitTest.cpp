@@ -738,7 +738,7 @@ void Test_ConnectOut()
 		CHECK(client.mServerVersion.mFlags == static_cast<uint8_t>(Internal::CmdVersion::eFlags::ConnectExclusive)); // From 'BlockTakeover'
 		CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected && IsConfigStatus(Config::Client::eStatus::Connected); }));
 		CHECK(GetServerClient().mClientConfigID == GetClientConfig().mRuntimeID);
-		CHECK(strstr(GetServerClient().mWindowID, "FakeClient (ConfigName)") != nullptr);
+		CHECK(strstr(GetServerClient().mWindowID, "FakeClient (ConfigName #1)") != nullptr);
 		REQUIRE(client.SendFrame(kColorA));
 		CHECK(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
 		DisconnectClient(client);
@@ -764,18 +764,18 @@ void Test_ConnectOutAuto()
 	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
 
 	// After a disconnect by the server user, only checks if the client is still there
-	Config::Client::SetProperty_ConnectAutoSuspended(GetClientConfig().mRuntimeID, true);
+	Config::Client::SetProperty_PortSuspended(GetClientConfig().mRuntimeID, client.mPort, true);
 	GetServerClient().mbDisconnectPending = true;
 	CHECK(ServerWaitUntil([&](){ client.Update(); return !client.IsConnected() && GetServerClient().mbIsFree; }));
 	SkipConnectDelay();
 	REQUIRE(client.Accept());
 	CHECK(!client.Receive(client.mServerVersion));
-	CHECK(GetClientConfig().mConnectAutoSuspended);
+	CHECK(GetClientConfig().IsPortSuspended(client.mPort));
 
 	// Once it is gone, the client can be connected to again
 	client.CloseConnection();
 	client.StopListening();
-	CHECK(WaitUntil([](){ SkipConnectDelay(); return !GetClientConfig().mConnectAutoSuspended; }, 10000));
+	CHECK(WaitUntil([&](){ SkipConnectDelay(); return !GetClientConfig().IsPortSuspended(client.mPort); }, 10000));
 	REQUIRE(client.Listen());
 	SkipConnectDelay();
 	CHECK(client.AcceptAndHandshake());
@@ -819,6 +819,115 @@ void Test_ConnectOutRefused()
 	connect(true);
 	CHECK(client.mServerVersion.mFlags == static_cast<uint8_t>(Internal::CmdVersion::eFlags::ConnectForce));
 	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected && IsConfigStatus(Config::Client::eStatus::Connected); }));
+	ServerShutdown();
+}
+
+// Client waiting on one of the next ports, because the one in its configuration was taken
+void Test_ConnectOutNextPort()
+{
+	FakeClient clientBusy, client;
+	FolderStartup();
+	ServerStartup();
+	REQUIRE(clientBusy.Listen());
+	client.mPort = clientBusy.mPort + NETIMGUI_CLIENT_PORT_RETRY;
+	REQUIRE(client.Listen());
+	AddClientConfig(clientBusy.mPort, false);
+
+	// Only client found is already taken, report it even if nothing answers on the other ports
+	client.StopListening();
+	clientBusy.mVersion.mFlags = static_cast<uint8_t>(Internal::CmdVersion::eFlags::IsConnected);
+	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
+	REQUIRE(clientBusy.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return IsConfigStatus(Config::Client::eStatus::Available); }));
+	CHECK(GetClientConfig().mConnectPort == clientBusy.mPort);
+
+	// There's another client on the last port
+	REQUIRE(client.Listen());
+	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
+	REQUIRE(clientBusy.AcceptAndHandshake());
+	CHECK(client.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected && IsConfigStatus(Config::Client::eStatus::Connected); }));
+	CHECK(GetServerClient().mConnectPort == static_cast<int>(client.mPort));
+	ServerShutdown();
+}
+
+// Several clients started with the same port, all found with the same configuration
+void Test_ConnectOutSamePort()
+{
+	FakeClient client1, client2;
+	FolderStartup();
+	ServerStartup();
+	REQUIRE(client1.Listen());
+	client2.mPort = client1.mPort + 1;
+	AddClientConfig(client1.mPort, true);
+	CHECK(client1.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(0).mbIsConnected; }));
+
+	// Second client started while already connected to the first one
+	REQUIRE(client2.Listen());
+	SkipConnectDelay();
+	CHECK(client2.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsConnected; }));
+	CHECK(ServerClient::Get(0).mbIsConnected);
+	CHECK(ServerClient::Get(0).mClientConfigID == ServerClient::Get(1).mClientConfigID);
+	CHECK(ServerClient::Get(0).mConnectPort == static_cast<int>(client1.mPort));
+	CHECK(ServerClient::Get(1).mConnectPort == static_cast<int>(client2.mPort));
+	CHECK(strstr(ServerClient::Get(0).mWindowID, "FakeClient (ConfigName #1)") != nullptr);
+	CHECK(strstr(ServerClient::Get(1).mWindowID, "FakeClient (ConfigName #2)") != nullptr);
+
+	// Losing one doesn't affect the other, and it can connect again
+	client1.CloseConnection();
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(0).mbIsFree.load(); }));
+	CHECK(ServerClient::Get(1).mbIsConnected);
+	CHECK(IsConfigStatus(Config::Client::eStatus::Connected));
+	CHECK(WaitUntil([&](){ SkipConnectDelay(); return client1.AcceptAndHandshake(1000); }, 5000));
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(0).mbIsConnected; }));
+	CHECK(strstr(ServerClient::Get(0).mWindowID, "FakeClient (ConfigName #1)") != nullptr);
+
+	// Disconnected by the server user, only checks if this client is still there
+	Config::Client::SetProperty_PortSuspended(GetClientConfig().mRuntimeID, client2.mPort, true);
+	ServerClient::Get(1).mbDisconnectPending = true;
+	CHECK(ServerWaitUntil([&](){ client2.Update(); return !client2.IsConnected() && ServerClient::Get(1).mbIsFree; }));
+	SkipConnectDelay();
+	REQUIRE(client2.Accept());
+	CHECK(!client2.Receive(client2.mServerVersion));
+	CHECK(GetClientConfig().IsPortSuspended(client2.mPort));
+	CHECK(ServerClient::Get(0).mbIsConnected);
+	CHECK(IsConfigStatus(Config::Client::eStatus::Connected));
+	ServerShutdown();
+}
+
+// Same port reached with an IPv4 or IPv6 address, in both connection directions
+void Test_ConnectIPv6()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	if( !IsIPv6Available() ){
+		return;
+	}
+
+	// Client reaching the server
+	for(const char* host : {"::1", "127.0.0.1"})
+	{
+		CHECK(client.Connect(Config::Server::sPort, host));
+		CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
+		CHECK(GetServerClient().mConnectHost[0] != 0);
+		CHECK(GetServerClient().mConnectPort != 0);
+		REQUIRE(client.SendFrame(kColorA));
+		CHECK(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
+		DisconnectClient(client);
+	}
+
+	// Server reaching the client, with an address received from the commandline
+	REQUIRE(client.Listen());
+	const std::string cmdline = "::1;" + std::to_string(client.mPort);
+	CHECK(App::AddTransientClientConfigFromString(cmdline.c_str()));
+	CHECK(strcmp(GetClientConfig().mHostName, "::1") == 0);
+	CHECK(GetClientConfig().mHostPort == client.mPort);
+	CHECK(client.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
+	CHECK(GetServerClient().mConnectPort == static_cast<int>(client.mPort));
 	ServerShutdown();
 }
 
@@ -1214,12 +1323,24 @@ void Test_MenuClients()
 	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected && IsConfigStatus(Config::Client::eStatus::Connected); }));
 	ServerRunFrames(10); // New window takes the focus, closing the menu
 
+	// Connect to another client started with the same port
+	FakeClient client2;
+	client2.mPort = client.mPort + 1;
+	REQUIRE(client2.Listen());
+	ClickClientsMenu({"##TableClient", "ConfigUnconnected", 0, "Connect"});
+	CHECK(client2.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsConnected; }));
+	client2.StopListening();
+	client2.CloseConnection();
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsFree.load(); }));
+	CHECK(IsConfigStatus(Config::Client::eStatus::Connected));
+
 	// Disconnect
 	ClickClientsMenu({"##TableClient", "ConfigConnected", 0, "Disconnect"});
 	CHECK(IsWindowShown(kWindowConfirm));
 	ClickItem(kWindowConfirm, {"Yes"});
 	CHECK(ServerWaitUntil([&](){ client.Update(); return !client.IsConnected() && GetServerClient().mbIsFree; }));
-	CHECK(GetClientConfig().mConnectAutoSuspended);
+	CHECK(GetClientConfig().IsPortSuspended(client.mPort));
 	client.StopListening();
 
 	// Automatic connection
@@ -1840,6 +1961,9 @@ const Test kTests[] =
 	{"ConnectOut",					Test_ConnectOut,					"Connect to a client only on request", kExit_Success},
 	{"ConnectOutAuto",				Test_ConnectOutAuto,				"Connect to a client automatically, except after a disconnect by the user", kExit_Success},
 	{"ConnectOutRefused",			Test_ConnectOutRefused,				"Report why a client refused the connection, and take it over on request", kExit_Success},
+	{"ConnectOutNextPort",			Test_ConnectOutNextPort,			"Find a client using one of the next ports", kExit_Success},
+	{"ConnectOutSamePort",			Test_ConnectOutSamePort,			"Connect to several clients that started with the same port, using 1 configuration", kExit_Success},
+	{"ConnectIPv6",					Test_ConnectIPv6,					"Connect both ways over IPv6, while still accepting IPv4", kExit_Success},
 	{"MultipleClients",				Test_MultipleClients,				"Clients never affect the content of each other", kExit_Success},
 	{"MultipleClientsInput",		Test_MultipleClientsInput,			"Only the selected client receives the inputs", kExit_Success},
 	{"ServerFull",					Test_ServerFull,					"Clients over the limit are refused, until there is room for them", kExit_Success},

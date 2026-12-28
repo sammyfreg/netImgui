@@ -85,7 +85,7 @@ struct Client
 	uint16_t									mAreaSizeX				= 0;		//!< Available area size available to remote client
 	uint16_t									mAreaSizeY				= 0;		//!< Available area size available to remote client
 	char										mInfoName[128]			= {};
-	char										mWindowID[64+128+16]	= {};		//!< Holds the client name, the config name and the '###' index, without truncation
+	char										mWindowID[64+128+32]	= {};		//!< Holds the client name, the config name and the '###' index, without truncation
 	char										mInfoImguiVerName[16]	= {};
 	char										mInfoNetImguiVerName[16]= {};
 	uint32_t									mInfoImguiVerID			= 0;
@@ -122,6 +122,7 @@ struct Client
 	std::chrono::steady_clock::time_point		mLastDrawFrame;						//!< When we last receive a new drawframe commant
 	std::chrono::steady_clock::time_point		mLastIncomingComTime;				//!< When we last received a valid command from client (to detect timeout)
 	uint32_t									mClientConfigID			= 0;		//!< ID of ClientConfig that connected (if connection came from our list of ClientConfigs)
+	uint32_t									mConfigClientNumber		= 1;		//!< Number telling apart the clients that connected with the same ClientConfig, starting at 1
 	uint32_t									mClientIndex			= 0;		//!< Entry idx into table of connected clients
 	uint64_t									mStatsDataRcvd			= 0;		//!< Current amount of Bytes received since connected
 	uint64_t									mStatsDataSent			= 0;		//!< Current amount of Bytes sent to client since connected

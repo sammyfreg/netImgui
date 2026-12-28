@@ -1,5 +1,8 @@
 #include "Private/NetImgui_WarningDisableStd.h"
+#include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 #include <Private/NetImgui_Network.h>
 #include <Private/NetImgui_CmdPackets.h>
 #include "NetImguiServer_App.h"
@@ -19,6 +22,93 @@ static std::atomic_bool			gActiveThreadConnectOut(false);	// True while Server i
 static std::atomic_bool			gActiveThreadConnectIn(false);	// True while Server is still trying to receive connection from new clients
 static std::atomic_uint64_t		gStatsDataSent(0);
 static std::atomic_uint64_t		gStatsDataRcvd(0);
+
+//=================================================================================================
+// Clients that were reached with a client configuration.
+// The same configuration can be connected to several clients, each one using a different port
+//=================================================================================================
+struct ConfigConnection
+{
+	const RemoteClient::Client*	mpClient	= nullptr;
+	uint32_t					mConfigID	= NetImguiServer::Config::Client::kInvalidRuntimeID;
+	uint32_t					mPort		= 0;
+	std::string					mHostName;
+};
+static std::vector<ConfigConnection>	gConfigConnections;
+static std::mutex						gConfigConnectionsLock;
+
+// Note: 'gConfigConnectionsLock' should have already locked before calling this
+static void ConfigStatusUpdate(uint32_t configID, NetImguiServer::Config::Client::eStatus status)
+{
+	for(const ConfigConnection& connection : gConfigConnections){
+		if( connection.mConfigID == configID ){
+			status = NetImguiServer::Config::Client::eStatus::Connected;
+		}
+	}
+	NetImguiServer::Config::Client::SetProperty_Status(configID, status);
+}
+
+// Change the status of a configuration, unless it is still connected to a client
+static void SetConfigStatus(uint32_t configID, NetImguiServer::Config::Client::eStatus status)
+{
+	std::lock_guard<std::mutex> guard(gConfigConnectionsLock);
+	ConfigStatusUpdate(configID, status);
+}
+
+static void ConfigConnectionAdd(const RemoteClient::Client& client, const NetImguiServer::Config::Client& config)
+{
+	std::lock_guard<std::mutex> guard(gConfigConnectionsLock);
+	ConfigConnection connection;
+	connection.mpClient		= &client;
+	connection.mConfigID	= config.mRuntimeID;
+	connection.mPort		= static_cast<uint32_t>(client.mConnectPort);
+	connection.mHostName	= config.mHostName;
+	gConfigConnections.push_back(connection);
+	ConfigStatusUpdate(config.mRuntimeID, NetImguiServer::Config::Client::eStatus::Connected);
+}
+
+static void ConfigConnectionRemove(const RemoteClient::Client& client)
+{
+	std::lock_guard<std::mutex> guard(gConfigConnectionsLock);
+	for(size_t i(0); i < gConfigConnections.size(); ++i)
+	{
+		if( gConfigConnections[i].mpClient == &client )
+		{
+			const uint32_t configID = gConfigConnections[i].mConfigID;
+			gConfigConnections.erase(gConfigConnections.begin() + static_cast<std::ptrdiff_t>(i));
+			ConfigStatusUpdate(configID, NetImguiServer::Config::Client::eStatus::Disconnected);
+			return;
+		}
+	}
+}
+
+// Connected to the client using this port, no matter which configuration was used
+static bool IsPortConnected(const char* hostName, uint32_t port)
+{
+	std::lock_guard<std::mutex> guard(gConfigConnectionsLock);
+	for(const ConfigConnection& connection : gConfigConnections){
+		if( connection.mPort == port && connection.mHostName == hostName ){
+			return true;
+		}
+	}
+	return false;
+}
+
+// First number not used by another client of the same configuration
+static uint32_t GetFreeConfigClientNumber(uint32_t configID)
+{
+	std::lock_guard<std::mutex> guard(gConfigConnectionsLock);
+	for(uint32_t number(1); ; ++number)
+	{
+		bool bUsed(false);
+		for(const ConfigConnection& connection : gConfigConnections){
+			bUsed |= connection.mConfigID == configID && connection.mpClient->mConfigClientNumber == number;
+		}
+		if( !bUsed ){
+			return number;
+		}
+	}
+}
 
 //=================================================================================================
 // (IN) COMMAND TEXTURE
@@ -217,7 +307,6 @@ void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 {
 	gActiveClientThreadCount++;
 
-	NetImguiServer::Config::Client::SetProperty_Status(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Connected);
 	pClient->mbDisconnectPending	= false;
 	pClient->mbIsConnected			= true;
 	while ( !gbShutdown && !pClient->mbDisconnectPending )
@@ -226,7 +315,7 @@ void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 		Communications_Incoming(*pClient);
 		Communications_UpdateClientStats(*pClient);
 	}
-	NetImguiServer::Config::Client::SetProperty_Status(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Disconnected);
+	ConfigConnectionRemove(*pClient);
 	NetImgui::Internal::Network::Disconnect(pClient->mpSocket);
 	pClient->Release();
 	gActiveClientThreadCount--;
@@ -263,7 +352,7 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 		// A 'Version' command of another size comes from an incompatible NetImgui version
 		if( cmdVersionRcv.mSize != sizeof(cmdVersionRcv) && cmdVersionRcv.mType == NetImgui::Internal::CmdHeader::eCommands::Version )
 		{
-			NetImguiServer::Config::Client::SetProperty_Status(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::ErrorVer);
+			SetConfigStatus(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::ErrorVer);
 			return false;
 		}
 
@@ -276,13 +365,13 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 			if( cmdVersionRcv.mType != NetImgui::Internal::CmdHeader::eCommands::Version ||
 				cmdVersionRcv.mVersion != NetImgui::Internal::CmdVersion::eVersion::_current )
 			{
-				NetImguiServer::Config::Client::SetProperty_Status(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::ErrorVer);
+				SetConfigStatus(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::ErrorVer);
 				return false;
 			}
 			else if(cmdVersionRcv.mFlags & static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::IsConnected) )
 			{
 				bool bAvailable = (cmdVersionRcv.mFlags & static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::IsUnavailable)) == 0;
-				NetImguiServer::Config::Client::SetProperty_Status(pClient->mClientConfigID, bAvailable ? NetImguiServer::Config::Client::eStatus::Available
+				SetConfigStatus(pClient->mClientConfigID, bAvailable ? NetImguiServer::Config::Client::eStatus::Available
 																										: NetImguiServer::Config::Client::eStatus::ErrorBusy);
 				return false;
 			}
@@ -317,15 +406,15 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 		}
 	}
 
-	NetImguiServer::Config::Client::SetProperty_Status(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Disconnected);
+	SetConfigStatus(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Disconnected);
 	return false;
 }
 
 //=================================================================================================
 // New connection Init request.
-// Start new communication thread if handshake sucessfull
+// Start new communication thread if handshake sucessfull (returns true)
 //=================================================================================================
-void NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pNewClient, bool ConnectForce)
+bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pNewClient, const NetImguiServer::Config::Client* pConfig, bool ConnectForce)
 {
 	const char* zErrorMsg(nullptr);
 	if (pNewClient == nullptr) {
@@ -333,7 +422,7 @@ void NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 	}
 	else
 	{
-		NetImguiServer::Config::Client::SetProperty_Status(pNewClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Connecting);
+		SetConfigStatus(pNewClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Connecting);
 		if (zErrorMsg == nullptr && !gbShutdown && Communications_InitializeClient(pClientSocket, pNewClient, ConnectForce) == false) {
 			zErrorMsg = "Initialization failed. Wrong communication version?";
 		}
@@ -341,7 +430,11 @@ void NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 
 	if (zErrorMsg == nullptr && !gbShutdown){
 		pNewClient->mpSocket = pClientSocket;
+		if( pConfig ){
+			ConfigConnectionAdd(*pNewClient, *pConfig);
+		}
 		std::thread(Communications_ClientExchangeLoop, pNewClient).detach();
+		return true;
 	}
 	else{
 		NetImgui::Internal::Network::Disconnect(pClientSocket);
@@ -355,6 +448,7 @@ void NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 			}
 		}
 	}
+	return false;
 }
 
 //=================================================================================================
@@ -393,7 +487,7 @@ void NetworkConnectRequest_Receive()
 					newClient.mClientConfigID		= NetImguiServer::Config::Client::kInvalidRuntimeID;
 					newClient.mClientIndex			= freeIndex;
 					NetImguiServer::App::HAL_GetSocketInfo(pClientSocket, newClient.mConnectHost, sizeof(newClient.mConnectHost), newClient.mConnectPort);
-					NetworkConnectionNew(pClientSocket, &newClient, false);
+					NetworkConnectionNew(pClientSocket, &newClient, nullptr, false);
 				}
 				else{
 					NetImgui::Internal::Network::Disconnect(pClientSocket);
@@ -408,6 +502,161 @@ void NetworkConnectRequest_Receive()
 }
 
 //=================================================================================================
+// Connection attempt to 1 of the ports a client could be waiting on
+//=================================================================================================
+struct PortAttempt
+{
+	std::thread							mThread;
+	uint32_t							mPort		= 0;
+	::Network::SocketInfo*				mpSocket	= nullptr;	// Only valid to use once 'mbDone' is true
+	std::atomic_bool					mbDone		= {false};
+	bool								mbProcessed	= false;
+	bool								mbProbe		= false;	// Only check if there's still a client, without connecting to it
+};
+
+//=================================================================================================
+// True when another configuration can reach the same client, but the user asked to be disconnected from it
+//=================================================================================================
+bool IsPortSuspendedByOtherConfig(const NetImguiServer::Config::Client& config, uint32_t port)
+{
+	NetImguiServer::Config::Client other;
+	for(uint32_t i(0); NetImguiServer::Config::Client::GetConfigByIndex(i, other); ++i)
+	{
+		if( other.mRuntimeID != config.mRuntimeID && other.IsPortSuspended(port) && strcmp(other.mHostName, config.mHostName) == 0 ){
+			return true;
+		}
+	}
+	return false;
+}
+
+//=================================================================================================
+// Connect to every clients of this configuration that we are not connected to yet. Clients use one
+// of the next ports when the one they want is taken, so these are also looked at.
+// Every ports are tried at the same time, since Windows takes more than 1 second to refuse a
+// connection, and testing them one after the other would delay the detection of new clients.
+//=================================================================================================
+void NetworkConnectToClientConfig(const NetImguiServer::Config::Client& config, bool bUserRequest, bool bConnectForce)
+{
+	using eStatus = NetImguiServer::Config::Client::eStatus;
+	constexpr uint32_t kPortCount	= 1 + NETIMGUI_CLIENT_PORT_RETRY;
+	constexpr auto kPortOrderDelay	= std::chrono::milliseconds(50); // Give a chance to lower ports to answer first
+	PortAttempt attempts[kPortCount];
+	uint32_t attemptCount(0);
+
+	// When taking over a client, only do it on the one that was reported to the user
+	const bool bPortKnown = bConnectForce && config.IsPortInRange(config.mConnectPort);
+	for(uint32_t i(0); i < kPortCount; ++i)
+	{
+		const uint32_t port = config.mHostPort + i;
+		if( port > 0xFFFF || port == NetImguiServer::Config::Server::sPort ||
+			(bPortKnown && port != config.mConnectPort) ||
+			(!bUserRequest && IsPortSuspendedByOtherConfig(config, port)) ||
+			IsPortConnected(config.mHostName, port) ){
+			continue;
+		}
+		PortAttempt& attempt	= attempts[attemptCount++];
+		attempt.mPort			= port;
+		attempt.mbProbe			= !bUserRequest && config.IsPortSuspended(port);
+		attempt.mThread			= std::thread([&attempt, &config]()
+		{
+			attempt.mpSocket	= ::Network::Connect(config.mHostName, attempt.mPort);
+			attempt.mbDone		= true;
+		});
+	}
+
+	//---------------------------------------------------------------------------------------------
+	// Process each port as soon as we know if there's a client using it
+	//---------------------------------------------------------------------------------------------
+	const auto startTime	= std::chrono::steady_clock::now();
+	bool bRemaining(attemptCount > 0);
+	eStatus refusedStatus	= eStatus::Disconnected;
+	uint32_t refusedPort	= 0;
+	while( bRemaining && !gbShutdown )
+	{
+		PortAttempt* pReady	= nullptr;
+		bRemaining			= false;
+		for(uint32_t i(0); i < attemptCount && !pReady; ++i)
+		{
+			const bool bWaitForLower	= bRemaining && std::chrono::steady_clock::now() - startTime < kPortOrderDelay;
+			bRemaining					|= !attempts[i].mbProcessed;
+			if( !bWaitForLower && !attempts[i].mbProcessed && attempts[i].mbDone ){
+				pReady = &attempts[i];
+			}
+		}
+
+		if( !pReady ){
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			continue;
+		}
+
+		pReady->mbProcessed = true;
+		// Client disconnected by user: resume auto connection once it stops listening
+		if( pReady->mbProbe )
+		{
+			::Network::Disconnect(pReady->mpSocket);
+			if( !pReady->mpSocket ){
+				NetImguiServer::Config::Client::SetProperty_PortSuspended(config.mRuntimeID, pReady->mPort, false);
+			}
+			continue;
+		}
+		if( !pReady->mpSocket ){
+			continue;
+		}
+
+		const uint32_t freeIndex = RemoteClient::Client::GetFreeIndex();
+		if( freeIndex == RemoteClient::Client::kInvalidClient ){
+			::Network::Disconnect(pReady->mpSocket);
+			break;
+		}
+
+		RemoteClient::Client& newClient	= RemoteClient::Client::Get(freeIndex);
+		NetImgui::Internal::StringCopy(newClient.mInfoName, config.mClientName);
+		newClient.mClientConfigID		= config.mRuntimeID;
+		newClient.mConfigClientNumber	= GetFreeConfigClientNumber(config.mRuntimeID);
+		newClient.mClientIndex			= freeIndex;
+		NetImguiServer::App::HAL_GetSocketInfo(pReady->mpSocket, newClient.mConnectHost, sizeof(newClient.mConnectHost), newClient.mConnectPort);
+		newClient.mConnectPort			= static_cast<int>(pReady->mPort);
+		NetImguiServer::Config::Client::SetProperty_ConnectPort(config.mRuntimeID, pReady->mPort); // Before the status reports a refusal
+		if( NetworkConnectionNew(pReady->mpSocket, &newClient, &config, bConnectForce) )
+		{
+			if( bConnectForce ){
+				break; // Never take over more than 1 client
+			}
+			continue;
+		}
+
+		// Remember why it was refused, in case there is no other client. One that can be taken over is more useful to report
+		NetImguiServer::Config::Client configUpdated;
+		if( NetImguiServer::Config::Client::GetConfigByID(config.mRuntimeID, configUpdated) )
+		{
+			const eStatus status	= configUpdated.mConnectStatus;
+			const bool bRefused		= status == eStatus::Available || status == eStatus::ErrorBusy || status == eStatus::ErrorVer;
+			if( bRefused && (refusedStatus == eStatus::Disconnected || (refusedStatus != eStatus::Available && status == eStatus::Available)) )
+			{
+				refusedStatus	= status;
+				refusedPort		= pReady->mPort;
+			}
+		}
+	}
+
+	if( refusedPort != 0 ){
+		NetImguiServer::Config::Client::SetProperty_ConnectPort(config.mRuntimeID, refusedPort);
+	}
+	SetConfigStatus(config.mRuntimeID, refusedStatus);
+
+	//---------------------------------------------------------------------------------------------
+	// Release the unused connections
+	//---------------------------------------------------------------------------------------------
+	for(uint32_t i(0); i < attemptCount; ++i)
+	{
+		attempts[i].mThread.join();
+		if( !attempts[i].mbProcessed ){
+			::Network::Disconnect(attempts[i].mpSocket);
+		}
+	}
+}
+
+//=================================================================================================
 // Thread trying to reach out new Clients with a connection
 //=================================================================================================
 void NetworkConnectRequest_Send()
@@ -417,58 +666,17 @@ void NetworkConnectRequest_Send()
 	gActiveThreadConnectOut = true;
 	while( !gbShutdown )
 	{
-		uint32_t clientConfigID(NetImguiServer::Config::Client::kInvalidRuntimeID);
-		NetImgui::Internal::Network::SocketInfo* pClientSocket = nullptr;
-
 		// Find next client configuration to attempt connection to
-		bool ConnectForce		= false;
 		uint64_t configCount	= static_cast<uint64_t>(NetImguiServer::Config::Client::GetConfigCount());
 		uint32_t configIdx		= configCount ? static_cast<uint32_t>(loopIndex++ % configCount) : 0;
-		if( NetImguiServer::Config::Client::GetConfigByIndex(configIdx, clientConfig) )
+		if( NetImguiServer::Config::Client::GetConfigByIndex(configIdx, clientConfig) && clientConfig.mHostPort != NetImguiServer::Config::Server::sPort )
 		{
-			ConnectForce = clientConfig.mConnectForce;
-			if( (clientConfig.IsConnectReady() || clientConfig.IsAutoConnectReady()) && clientConfig.mHostPort != NetImguiServer::Config::Server::sPort )
+			const bool bUserRequest = clientConfig.IsConnectReady();
+			if( bUserRequest || clientConfig.IsAutoConnectReady() )
 			{
 				NetImguiServer::Config::Client::SetProperty_ConnectRequest(clientConfig.mRuntimeID, false, false);	// Reset the Connection request, we are processing it
-				NetImguiServer::Config::Client::SetProperty_Status(clientConfig.mRuntimeID, NetImguiServer::Config::Client::eStatus::Disconnected);
-				clientConfigID	= clientConfig.mRuntimeID;															// Keep track of ClientConfig we are attempting to connect to
-				pClientSocket	= NetImgui::Internal::Network::Connect(clientConfig.mHostName, clientConfig.mHostPort);
-			}
-			// Client disconnected by user: only check that it still listens, without a handshake, and resume auto connection once it stops
-			else if( clientConfig.IsAutoConnectProbeReady() && clientConfig.mHostPort != NetImguiServer::Config::Server::sPort )
-			{
-				NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(clientConfig.mRuntimeID, true);
-				NetImgui::Internal::Network::SocketInfo* pProbeSocket = NetImgui::Internal::Network::Connect(clientConfig.mHostName, clientConfig.mHostPort);
-				if( pProbeSocket ){
-					NetImgui::Internal::Network::Disconnect(pProbeSocket);
-				}
-				else{
-					NetImguiServer::Config::Client::SetProperty_ConnectAutoSuspended(clientConfig.mRuntimeID, false);
-				}
-			}
-		}
-
-		// Connection successful, find an available client slot
-		if( pClientSocket )
-		{
-			uint32_t freeIndex = RemoteClient::Client::GetFreeIndex();
-			if( freeIndex != RemoteClient::Client::kInvalidClient )
-			{
-				RemoteClient::Client& newClient = RemoteClient::Client::Get(freeIndex);
-				if( NetImguiServer::Config::Client::GetConfigByID(clientConfigID, clientConfig) )
-				{
-					NetImgui::Internal::StringCopy(newClient.mInfoName, clientConfig.mClientName);
-					newClient.mConnectPort		= clientConfig.mHostPort;
-					newClient.mClientConfigID	= clientConfigID;
-					newClient.mClientIndex		= freeIndex;
-				}
-				NetImguiServer::App::HAL_GetSocketInfo(pClientSocket, newClient.mConnectHost, sizeof(newClient.mConnectHost), newClient.mConnectPort);
-				NetworkConnectionNew(pClientSocket, &newClient, ConnectForce);
-			}
-			else
-			{
-				NetImgui::Internal::Network::Disconnect(pClientSocket);
-				NetImguiServer::Config::Client::SetProperty_Status(clientConfigID, NetImguiServer::Config::Client::eStatus::Disconnected);
+				SetConfigStatus(clientConfig.mRuntimeID, NetImguiServer::Config::Client::eStatus::Disconnected);
+				NetworkConnectToClientConfig(clientConfig, bUserRequest, clientConfig.mConnectForce);
 			}
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(500)); // There's already a wait time in Connect attempt, so no need to sleep for too long here
@@ -487,6 +695,7 @@ bool Startup()
 	}
 
 	gbShutdown					= false;
+	gConfigConnections.clear();
 	gActiveClientThreadCount	= 0;
 	std::thread(NetworkConnectRequest_Receive).detach();
 	std::thread(NetworkConnectRequest_Send).detach();

@@ -136,7 +136,7 @@ void Base::Draw_Connect()
 				ImGui::TextColored(ImVec4(0.1, 1, 0.1, 1), "Server Settings");
 				ImGui::InputText("Hostname", mConnect_HostnameServer, sizeof(mConnect_HostnameServer));
 				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("Address of PC running the netImgui server application. Can be an IP like 127.0.0.1");
+					ImGui::SetTooltip("Address of PC running the netImgui server application. Can be an IP like 127.0.0.1 or ::1");
 				ImGui::InputInt("Port", &mConnect_PortServer);
 				ImGui::NewLine();
 				ImGui::Separator();

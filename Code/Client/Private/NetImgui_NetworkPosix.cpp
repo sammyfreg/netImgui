@@ -10,6 +10,7 @@
 #include <netdb.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <netinet/tcp.h> // Required for TCP_NODELAY
 
 #include "NetImgui_CmdPackets.h"
@@ -43,8 +44,9 @@ struct SocketInfo
 		}
 	}
 
-	int	mSocket			= -1;
-	int	mSendSizeMax	= 1024 * 1024; // Limit tx data to avoid socket error on large amount (texture)
+	int			mSocket			= -1;
+	int			mSendSizeMax	= 1024 * 1024;	// Limit tx data to avoid socket error on large amount (texture)
+	SocketInfo*	mpListenIPv6	= nullptr;		// Only on a listening IPv4 socket: its IPv6 counterpart (when available)
 };
 
 //=================================================================================================
@@ -69,7 +71,6 @@ void Shutdown()
 //=================================================================================================
 SocketInfo* Connect(const char* ServerHost, uint32_t ServerPort)
 {
-	const timeval kConnectTimeout	= {1, 0}; // 1 second timeout
 	int ClientSocket				= -1;
 	addrinfo hints, *pResults = nullptr, *pResultCur = nullptr;
 	SocketInfo* pSocketInfo			= nullptr;
@@ -101,11 +102,12 @@ SocketInfo* Connect(const char* ServerHost, uint32_t ServerPort)
 		if (Result == -1 && errno == EINPROGRESS)
 		{
 			// Connection attempt is in progress, use select to wait
+			timeval ConnectTimeout = {1, 0}; // 1 second timeout, for each address (modified by select on Linux)
 			fd_set WriteSet;
 			FD_ZERO(&WriteSet);
 			FD_SET(ClientSocket, &WriteSet);
 
-			Result = select(ClientSocket + 1, nullptr, &WriteSet, nullptr, const_cast<timeval*>(&kConnectTimeout)); // Use const_cast for POSIX select compatibility
+			Result = select(ClientSocket + 1, nullptr, &WriteSet, nullptr, &ConnectTimeout);
 
 			if (Result > 0) {
 				// Select indicated socket is writable, check for connection errors
@@ -148,45 +150,55 @@ SocketInfo* Connect(const char* ServerHost, uint32_t ServerPort)
 }
 
 //=================================================================================================
-// Start waiting for connection request on this socket
+// Open a listening socket on an IPv4 or IPv6 address
 //=================================================================================================
-SocketInfo* ListenStart(uint32_t ListenPort)
+static SocketInfo* ListenOpen(const sockaddr* pAddress, socklen_t addressSize)
 {
-	addrinfo hints, *addrInfo;
-	int ListenSocket = -1;
-
-	memset(&hints, 0, sizeof hints);
-	hints.ai_family		= AF_INET; // Typically listen on IPv4 for simplicity, or AF_UNSPEC for both
-	hints.ai_socktype	= SOCK_STREAM;
-	hints.ai_flags		= AI_PASSIVE; // Use my IP
-
-	std::string portStr = std::to_string(ListenPort);
-	if (getaddrinfo(nullptr, portStr.c_str(), &hints, &addrInfo) != 0) {
-		return nullptr;
-	}
-
-	ListenSocket = socket(addrInfo->ai_family, addrInfo->ai_socktype, addrInfo->ai_protocol);
+	int ListenSocket = socket(pAddress->sa_family, SOCK_STREAM, IPPROTO_TCP);
 	if (ListenSocket != -1)
 	{
-		#if NETIMGUI_FORCE_TCP_LISTEN_BINDING
 		int flag = 1;
+		// IPv4 has its own socket, don't let the IPv6 one handle it too
+		if (pAddress->sa_family == AF_INET6) {
+			setsockopt(ListenSocket, IPPROTO_IPV6, IPV6_V6ONLY, &flag, sizeof(flag));
+		}
+
+	#if NETIMGUI_FORCE_TCP_LISTEN_BINDING
 		setsockopt(ListenSocket, SOL_SOCKET, SO_REUSEADDR, &flag, sizeof(flag));
 		#ifdef SO_REUSEPORT // SO_REUSEPORT might not be available on all POSIX systems
 		setsockopt(ListenSocket, SOL_SOCKET, SO_REUSEPORT, &flag, sizeof(flag));
 		#endif
-		#endif
+	#endif
 
-		if (bind(ListenSocket, addrInfo->ai_addr, addrInfo->ai_addrlen) != -1 &&
+		if (bind(ListenSocket, pAddress, addressSize) != -1 &&
 			listen(ListenSocket, SOMAXCONN) != -1) // Use SOMAXCONN for backlog
 		{
-			freeaddrinfo(addrInfo);
 			return netImguiNew<SocketInfo>(ListenSocket);
 		}
 		close(ListenSocket);
 	}
-
-	freeaddrinfo(addrInfo);
 	return nullptr;
+}
+
+//=================================================================================================
+// Start waiting for connection request on this port, for both IPv4 and IPv6 (when available)
+//=================================================================================================
+SocketInfo* ListenStart(uint32_t ListenPort)
+{
+	sockaddr_in addressIPv4			= {};
+	addressIPv4.sin_family			= AF_INET;
+	addressIPv4.sin_addr.s_addr		= INADDR_ANY;
+	addressIPv4.sin_port			= htons(static_cast<uint16_t>(ListenPort));
+	SocketInfo* pListenSocket		= ListenOpen(reinterpret_cast<const sockaddr*>(&addressIPv4), sizeof(addressIPv4));
+	if (pListenSocket)
+	{
+		sockaddr_in6 addressIPv6	= {};
+		addressIPv6.sin6_family		= AF_INET6;
+		addressIPv6.sin6_addr		= in6addr_any;
+		addressIPv6.sin6_port		= htons(static_cast<uint16_t>(ListenPort));
+		pListenSocket->mpListenIPv6	= ListenOpen(reinterpret_cast<const sockaddr*>(&addressIPv6), sizeof(addressIPv6));
+	}
+	return pListenSocket;
 }
 
 //=================================================================================================
@@ -196,14 +208,13 @@ SocketInfo* ListenConnect(SocketInfo* pListenSocket)
 {
 	if (pListenSocket && pListenSocket->mSocket != -1)
 	{
-		sockaddr_storage ClientAddress;
-		socklen_t Size		= sizeof(ClientAddress);
-		int ServerSocket	= accept(pListenSocket->mSocket, (sockaddr*)&ClientAddress, &Size);
+		int ServerSocket = accept(pListenSocket->mSocket, nullptr, nullptr);
 		if (ServerSocket != -1)
 		{
 			// Create SocketInfo wrapper, which sets the new socket to non-blocking
 			return netImguiNew<SocketInfo>(ServerSocket);
 		}
+		return ListenConnect(pListenSocket->mpListenIPv6);
 	}
 	return nullptr;
 }
@@ -213,6 +224,10 @@ SocketInfo* ListenConnect(SocketInfo* pListenSocket)
 //=================================================================================================
 void Disconnect(SocketInfo* pClientSocket)
 {
+	if (pClientSocket) {
+		Disconnect(pClientSocket->mpListenIPv6);
+	}
+
 	if (pClientSocket && pClientSocket->mSocket != -1)
 	{
 		// Set SO_LINGER option to force close and discard pending data

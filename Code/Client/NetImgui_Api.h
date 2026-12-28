@@ -5,11 +5,11 @@
 //=================================================================================================
 //! @author		: Sammy Fatnassi
 //! @date		: 2026/12/27
-//! @version	: v1.13.8
+//! @version	: v1.13.9
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.8"	// Code cleanup and minor code tweaks
-#define NETIMGUI_VERSION_NUM	11308
+#define NETIMGUI_VERSION		"1.13.9"	// Added IPv6 support, and Client/Server can use the next ports when the wanted one is taken
+#define NETIMGUI_VERSION_NUM	11309
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include
@@ -106,6 +106,16 @@
 #endif
 
 //-------------------------------------------------------------------------------------------------
+// Default number of additional ports a Client tries listening on, when the wanted one is taken.
+// Note:	The Server also uses this value, as the number of additional ports to look for clients on.
+//			A Client can change its own value with 'SetClientPortRetry', but the Server
+//			won't connect to a Client that ends up on a port past the ones it looks at.
+//-------------------------------------------------------------------------------------------------
+#ifndef NETIMGUI_CLIENT_PORT_RETRY
+	#define NETIMGUI_CLIENT_PORT_RETRY			10
+#endif
+
+//-------------------------------------------------------------------------------------------------
 // Enable Dear ImGui Callbacks support for BeginFrame/Render automatic interception.
 // Note:	Avoid having to replace ImGui::BeginFrame/ImGui::Render with in library user code, by
 //			'NetImgui::NewFrame/NetImgui::EndFrame'. But prevent benefit of skipping frame draw
@@ -176,9 +186,10 @@ NETIMGUI_API	void				Shutdown();
 //			thread start function instead (Look at ClientExample 'CustomCommunicationThread').
 //-------------------------------------------------------------------------------------------------
 // clientName			: Client name displayed in the Server's clients list
-// serverHost			: NetImgui Server Application address (Ex1: 127.0.0.2, Ex2: localhost)
+// serverHost			: NetImgui Server Application address (Ex1: 127.0.0.2, Ex2: localhost, Ex3: ::1)
 // serverPort			: PortID of the NetImgui Server application to connect to
 // clientPort			: PortID this Client should wait for connection from Server application
+//						  Uses one of the next ports when already taken (see 'SetClientPortRetry')
 // threadFunction		: User provided function to launch new networking thread.
 //						  Use 'DefaultStartCommunicationThread' by default (uses 'std::thread').
 // fontCreateFunction	: User provided function to call when the Server expect an update of
@@ -291,6 +302,16 @@ NETIMGUI_API	const char*			GetServerName(void);
 // Ask the NetImguiServer to select this client's window when it connects
 //=================================================================================================
 NETIMGUI_API	void				SetFocusOnConnect(bool focusOnConnect);
+
+//=================================================================================================
+// Number of additional ports 'ConnectFromApp' tries listening on, when the wanted one is already
+// taken (by another Client for example). The first one available is used.
+// Note: Call after 'Startup()' and before 'ConnectFromApp()'. Use 0 to only allow the wanted port.
+//		 Default value is 'NETIMGUI_CLIENT_PORT_RETRY'.
+// Note: With a value higher than the 'NETIMGUI_CLIENT_PORT_RETRY' the Server was compiled with,
+//		 the Server won't connect to a Client that ends up on one of the extra ports.
+//=================================================================================================
+NETIMGUI_API	void				SetClientPortRetry(uint32_t portRetryCount);
 
 //=================================================================================================
 // Send the keyboard input received from the NetImguiServer to the application first

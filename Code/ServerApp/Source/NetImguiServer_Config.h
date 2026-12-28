@@ -61,9 +61,10 @@ public:
 	// Transient values used while running
 	mutable bool		mConnectRequest;		//!< Attempt connecting to Client, after user request
 	mutable bool		mConnectForce;			//!< Attempt connecting to Client, after user request, even if already connected
-	mutable bool		mConnectAutoSuspended;	//!< No auto connection until the client stops listening
-	mutable eStatus		mConnectStatus;			//!< Connection status of associated client
+	mutable uint64_t	mSuspendedPorts;		//!< No auto connection to these clients until they stop listening, after a disconnect by the user (1 bit per port, starting at 'mHostPort')
+	mutable eStatus		mConnectStatus;			//!< Connection status of associated clients ('Connected' when there's at least 1)
 	mutable TimeStamp	mConnectLastTime;		//!< Last connection attempt time (avoid quickly retrying same client)
+	mutable uint32_t	mConnectPort;			//!< Port of the last client that a connection was attempted with, or that refused it. 'mHostPort' or one of the next ones (used to take it over)
 
 	// Access methods
 public:
@@ -74,21 +75,20 @@ public:
 	inline bool		IsConnected()const { return mConnectStatus == eStatus::Connected; }
 	inline bool		IsConnecting()const { return mConnectStatus == eStatus::Connecting || mConnectRequest || mConnectForce; }
 	inline bool		IsConnectReady()const {
-		bool bAvailable = mConnectStatus != eStatus::Connected && mConnectStatus != eStatus::Connecting;
-		return bAvailable && (mConnectRequest || mConnectForce);
+		return mConnectStatus != eStatus::Connecting && (mConnectRequest || mConnectForce);
 	}
+	// Note: Also true when already connected, to detect other clients using the next ports
 	inline bool		IsAutoConnectReady()const {
-		bool bAvailable		= mConnectStatus != eStatus::Connected && mConnectStatus != eStatus::Connecting;
+		bool bShortDelay	= mConnectStatus == eStatus::Disconnected || mConnectStatus == eStatus::Connected;
 		auto elapsedTime	= std::chrono::steady_clock::now() - mConnectLastTime;
 		int durationSec		= static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(elapsedTime).count());
-		bool elapseOk		= durationSec > (mConnectStatus == eStatus::Disconnected ? 5 : 30);
-		return bAvailable && mConnectAuto && !mConnectAutoSuspended && elapseOk;
+		return mConnectStatus != eStatus::Connecting && mConnectAuto && durationSec > (bShortDelay ? 5 : 30);
 	}
-	inline bool		IsAutoConnectProbeReady()const {
-		bool bAvailable		= mConnectStatus != eStatus::Connected && mConnectStatus != eStatus::Connecting;
-		auto elapsedTime	= std::chrono::steady_clock::now() - mConnectLastTime;
-		int durationSec		= static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(elapsedTime).count());
-		return bAvailable && mConnectAuto && mConnectAutoSuspended && durationSec > 5;
+	inline bool		IsPortInRange(uint32_t port)const {
+		return port >= mHostPort && port - mHostPort <= NETIMGUI_CLIENT_PORT_RETRY && port <= 0xFFFF;
+	}
+	inline bool		IsPortSuspended(uint32_t port)const {
+		return IsPortInRange(port) && (mSuspendedPorts & (1ull << (port - mHostPort))) != 0;
 	}
 
 	// Add/Edit/Remove config
@@ -103,7 +103,8 @@ public:
 	static void		SetProperty_Status(uint32_t configID, eStatus Status);
 	static void		SetProperty_ConnectAuto(uint32_t configID, bool value);
 	static void		SetProperty_ConnectRequest(uint32_t configID, bool value, bool force);
-	static void		SetProperty_ConnectAutoSuspended(uint32_t configID, bool value);
+	static void		SetProperty_PortSuspended(uint32_t configID, uint32_t port, bool value);
+	static void		SetProperty_ConnectPort(uint32_t configID, uint32_t port);
 
 	// Client Config list management
 	static void		SaveAll();

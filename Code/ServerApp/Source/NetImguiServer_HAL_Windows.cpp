@@ -46,13 +46,13 @@ bool HAL_Startup(const char* CmdLine)
 //=================================================================================================
 bool HAL_GetSocketInfo(NetImgui::Internal::Network::SocketInfo* pClientSocket, char* pOutHostname, size_t HostNameLen, int& outPort)
 {
-	sockaddr socketAdr;
-	int sizeSocket(sizeof(sockaddr));
+	sockaddr_storage socketAdr;	// Large enough for IPv4 and IPv6
+	int sizeSocket(sizeof(socketAdr));
 	SOCKET* pClientSocketWin = reinterpret_cast<SOCKET*>(pClientSocket);
-	if( getpeername(*pClientSocketWin, &socketAdr, &sizeSocket) == 0 )
+	if( getpeername(*pClientSocketWin, reinterpret_cast<sockaddr*>(&socketAdr), &sizeSocket) == 0 )
 	{
 		char zPortBuffer[32];
-		if( getnameinfo(&socketAdr, sizeSocket, pOutHostname, static_cast<DWORD>(HostNameLen), zPortBuffer, sizeof(zPortBuffer), NI_NUMERICSERV) == 0 )
+		if( getnameinfo(reinterpret_cast<sockaddr*>(&socketAdr), sizeSocket, pOutHostname, static_cast<DWORD>(HostNameLen), zPortBuffer, sizeof(zPortBuffer), NI_NUMERICSERV) == 0 )
 		{
 			outPort = atoi(zPortBuffer);
 			return true;

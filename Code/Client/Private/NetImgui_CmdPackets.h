@@ -44,6 +44,7 @@ struct alignas(8) CmdVersion : public CmdHeader
 		VertexColorFmt		= 20,	// Added support for color format specifier
 		AlignUpdate			= 21,	// Slight 32bit compile alignement fixes
 		ClientRename		= 22,	// Client can change its name while connected, and Server sends its user and host name in 'CmdVersion'
+		IPv6				= 23,	// Client and Server both listen on IPv4 and IPv6
 		// Insert new version here
 
 		//--------------------------------

@@ -326,7 +326,7 @@ void Client::SetName(const char* name)
 	NetImgui::Internal::StringCopy(mInfoName, name);
 	NetImguiServer::Config::Client clientConfig;
 	if( NetImguiServer::Config::Client::GetConfigByID(mClientConfigID, clientConfig) ){
-		NetImgui::Internal::StringFormat(mWindowID, "%s (%s)###%i", mInfoName, clientConfig.mClientName, static_cast<int>(mClientIndex));
+		NetImgui::Internal::StringFormat(mWindowID, "%s (%s #%u)###%i", mInfoName, clientConfig.mClientName, mConfigClientNumber, static_cast<int>(mClientIndex));
 	}
 	else{
 		NetImgui::Internal::StringFormat(mWindowID, "%s###%i", mInfoName, static_cast<int>(mClientIndex));
