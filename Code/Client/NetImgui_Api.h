@@ -5,11 +5,11 @@
 //=================================================================================================
 //! @author		: Sammy Fatnassi
 //! @date		: 2026/12/27
-//! @version	: v1.13.9
+//! @version	: v1.13.10
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.9"	// Added IPv6 support, and Client/Server can use the next ports when the wanted one is taken
-#define NETIMGUI_VERSION_NUM	11309
+#define NETIMGUI_VERSION		"1.13.10"	// Server reports why a connection to a client failed
+#define NETIMGUI_VERSION_NUM	11310
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include

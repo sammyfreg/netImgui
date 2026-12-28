@@ -323,10 +323,11 @@ void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 
 //=================================================================================================
 // Establish connection with Remote Client
-// Makes sure that Server/Client are compatible
+// Makes sure that Server/Client are compatible. When they are not, 'zErrorMsg' receives the reason
 //=================================================================================================
-bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pClient, bool ConnectForce)
+bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pClient, bool ConnectForce, char (&zErrorMsg)[128])
 {
+	NetImgui::Internal::StringCopy(zErrorMsg, "Connection lost before the client answered");
 	NetImgui::Internal::CmdVersion cmdVersionSend, cmdVersionRcv;
 	NetImgui::Internal::PendingCom PendingRcv, PendingSend;
 
@@ -348,10 +349,22 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 		// Abort the handshake when the Client stays silent, since other connections wait on this one to be done
 		const std::chrono::steady_clock::time_point handshakeTimeoutTime	= std::chrono::steady_clock::now() + std::chrono::seconds(5);
 		while( !gbShutdown && NetImgui::Internal::Network::CommandReceiveHandshakeStep(pClientSocket, PendingRcv, handshakeTimeoutTime) );
+		if( PendingRcv.IsError() && std::chrono::steady_clock::now() >= handshakeTimeoutTime ){
+			NetImgui::Internal::StringCopy(zErrorMsg, "No answer from the client");
+		}
+
+		// Probably another program using this port
+		if( cmdVersionRcv.mType != NetImgui::Internal::CmdHeader::eCommands::Version )
+		{
+			NetImgui::Internal::StringCopy(zErrorMsg, "Not a NetImgui client");
+			SetConfigStatus(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Disconnected);
+			return false;
+		}
 
 		// A 'Version' command of another size comes from an incompatible NetImgui version
-		if( cmdVersionRcv.mSize != sizeof(cmdVersionRcv) && cmdVersionRcv.mType == NetImgui::Internal::CmdHeader::eCommands::Version )
+		if( cmdVersionRcv.mSize != sizeof(cmdVersionRcv) )
 		{
+			NetImgui::Internal::StringCopy(zErrorMsg, "Client uses an incompatible NetImgui version");
 			SetConfigStatus(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::ErrorVer);
 			return false;
 		}
@@ -362,15 +375,18 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 			//-------------------------------------------------------------------------------------
 			// Connection accepted, initialize client
 			//-------------------------------------------------------------------------------------
-			if( cmdVersionRcv.mType != NetImgui::Internal::CmdHeader::eCommands::Version ||
-				cmdVersionRcv.mVersion != NetImgui::Internal::CmdVersion::eVersion::_current )
+			if( cmdVersionRcv.mVersion != NetImgui::Internal::CmdVersion::eVersion::_current )
 			{
+				NetImgui::Internal::StringFormat(zErrorMsg, "Client uses communication version %u, but Server uses %u",
+					static_cast<uint32_t>(cmdVersionRcv.mVersion), static_cast<uint32_t>(NetImgui::Internal::CmdVersion::eVersion::_current));
 				SetConfigStatus(pClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::ErrorVer);
 				return false;
 			}
 			else if(cmdVersionRcv.mFlags & static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::IsConnected) )
 			{
 				bool bAvailable = (cmdVersionRcv.mFlags & static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::IsUnavailable)) == 0;
+				NetImgui::Internal::StringCopy(zErrorMsg, bAvailable ? "Already connected to a server, but can be taken over"
+																	 : "Already connected to a server, and can't be taken over");
 				SetConfigStatus(pClient->mClientConfigID, bAvailable ? NetImguiServer::Config::Client::eStatus::Available
 																										: NetImguiServer::Config::Client::eStatus::ErrorBusy);
 				return false;
@@ -416,19 +432,18 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 //=================================================================================================
 bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pNewClient, const NetImguiServer::Config::Client* pConfig, bool ConnectForce)
 {
-	const char* zErrorMsg(nullptr);
+	bool bSuccess(false);
+	char zErrorMsg[128] = {};
 	if (pNewClient == nullptr) {
-		zErrorMsg = "Too many connection on server already";
+		NetImgui::Internal::StringCopy(zErrorMsg, "Too many connection on server already");
 	}
 	else
 	{
 		SetConfigStatus(pNewClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Connecting);
-		if (zErrorMsg == nullptr && !gbShutdown && Communications_InitializeClient(pClientSocket, pNewClient, ConnectForce) == false) {
-			zErrorMsg = "Initialization failed. Wrong communication version?";
-		}
+		bSuccess = !gbShutdown && Communications_InitializeClient(pClientSocket, pNewClient, ConnectForce, zErrorMsg);
 	}
 
-	if (zErrorMsg == nullptr && !gbShutdown){
+	if (bSuccess && !gbShutdown){
 		pNewClient->mpSocket = pClientSocket;
 		if( pConfig ){
 			ConfigConnectionAdd(*pNewClient, *pConfig);
@@ -441,10 +456,10 @@ bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 		if (!gbShutdown) {
 			if (pNewClient){
 				pNewClient->mbIsFree = true;
-				printf("Error connecting to client '%s:%i' (%s)\n", pNewClient->mConnectHost, pNewClient->mConnectPort, zErrorMsg);
+				printf("Could not connect to client '%s:%i' (%s)\n", pNewClient->mConnectHost, pNewClient->mConnectPort, zErrorMsg);
 			}
 			else {
-				printf("Error connecting to client (%s)\n", zErrorMsg);
+				printf("Could not connect to client (%s)\n", zErrorMsg);
 			}
 		}
 	}

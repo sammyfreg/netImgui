@@ -833,21 +833,24 @@ void Test_ConnectOutNextPort()
 	REQUIRE(client.Listen());
 	AddClientConfig(clientBusy.mPort, false);
 
-	// Only client found is already taken, report it even if nothing answers on the other ports
-	client.StopListening();
+	// First client is already taken, but there's another one on the last port. Both must answer at the
+	// same time, since the server can reach them in any order and waits on one before the other
 	clientBusy.mVersion.mFlags = static_cast<uint8_t>(Internal::CmdVersion::eFlags::IsConnected);
 	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
-	REQUIRE(clientBusy.AcceptAndHandshake());
-	CHECK(ServerWaitUntil([](){ return IsConfigStatus(Config::Client::eStatus::Available); }));
-	CHECK(GetClientConfig().mConnectPort == clientBusy.mPort);
-
-	// There's another client on the last port
-	REQUIRE(client.Listen());
-	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
-	REQUIRE(clientBusy.AcceptAndHandshake());
-	CHECK(client.AcceptAndHandshake());
+	std::thread clientThread([&client](){ CHECK(client.AcceptAndHandshake()); });
+	CHECK(clientBusy.AcceptAndHandshake());
+	clientThread.join();
 	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected && IsConfigStatus(Config::Client::eStatus::Connected); }));
 	CHECK(GetServerClient().mConnectPort == static_cast<int>(client.mPort));
+
+	// Only client found is already taken, report it even if nothing answers on the other ports
+	client.StopListening();
+	client.CloseConnection();
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsFree.load(); }));
+	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
+	CHECK(clientBusy.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return IsConfigStatus(Config::Client::eStatus::Available); }));
+	CHECK(GetClientConfig().mConnectPort == clientBusy.mPort);
 	ServerShutdown();
 }
 
