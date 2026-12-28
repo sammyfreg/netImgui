@@ -97,8 +97,8 @@ Related projects making use of **NetImgui**.
 ### To do
 - Support of additional texture formats
 - Handle Linear/sRGB vertex color format
-- Add logging information to NetImgui Server Application
 - Add new **Dear ImGui** multi windows support (docking branch)
+- ~~Add logging information to NetImgui Server Application~~
 - ~~Commands to assign custom backgrounds~~
 - ~~Add compression to data between Client and Server~~
 - ~~Support of monitor DPI~~

@@ -9,6 +9,7 @@
 #include "NetImguiServer_Network.h"
 #include "NetImguiServer_RemoteClient.h"
 #include "NetImguiServer_Config.h"
+#include "NetImguiServer_UI.h"
 
 using namespace NetImgui::Internal;
 
@@ -117,6 +118,7 @@ void Communications_Incoming_CmdTexture(RemoteClient::Client& Client)
 {
 	auto pCmdTexture				= reinterpret_cast<NetImgui::Internal::CmdTexture*>(Client.mPendingRcv.pCommand);
 	if( !pCmdTexture->ToPointersChecked() ){
+		UI::Log(UI::eLogType::Error, "Received an invalid texture from client '%s:%i'", Client.mConnectHost, Client.mConnectPort);
 		Client.mPendingRcv.bError	= true;
 		return;
 	}
@@ -317,6 +319,7 @@ void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 	}
 	ConfigConnectionRemove(*pClient);
 	NetImgui::Internal::Network::Disconnect(pClient->mpSocket);
+	UI::Log(UI::eLogType::Info, "Disconnected from client '%s:%i'", pClient->mConnectHost, pClient->mConnectPort);
 	pClient->Release();
 	gActiveClientThreadCount--;
 }
@@ -432,35 +435,24 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 //=================================================================================================
 bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pNewClient, const NetImguiServer::Config::Client* pConfig, bool ConnectForce)
 {
-	bool bSuccess(false);
 	char zErrorMsg[128] = {};
-	if (pNewClient == nullptr) {
-		NetImgui::Internal::StringCopy(zErrorMsg, "Too many connection on server already");
-	}
-	else
-	{
-		SetConfigStatus(pNewClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Connecting);
-		bSuccess = !gbShutdown && Communications_InitializeClient(pClientSocket, pNewClient, ConnectForce, zErrorMsg);
-	}
+	SetConfigStatus(pNewClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Connecting);
+	const bool bSuccess = !gbShutdown && Communications_InitializeClient(pClientSocket, pNewClient, ConnectForce, zErrorMsg);
 
 	if (bSuccess && !gbShutdown){
 		pNewClient->mpSocket = pClientSocket;
 		if( pConfig ){
 			ConfigConnectionAdd(*pNewClient, *pConfig);
 		}
+		UI::Log(UI::eLogType::Info, "Connected to client '%s:%i' (%s)", pNewClient->mConnectHost, pNewClient->mConnectPort, pNewClient->mInfoName);
 		std::thread(Communications_ClientExchangeLoop, pNewClient).detach();
 		return true;
 	}
 	else{
 		NetImgui::Internal::Network::Disconnect(pClientSocket);
 		if (!gbShutdown) {
-			if (pNewClient){
-				pNewClient->mbIsFree = true;
-				printf("Could not connect to client '%s:%i' (%s)\n", pNewClient->mConnectHost, pNewClient->mConnectPort, zErrorMsg);
-			}
-			else {
-				printf("Could not connect to client (%s)\n", zErrorMsg);
-			}
+			pNewClient->mbIsFree = true;
+			UI::Log(UI::eLogType::Error, "Could not connect to client '%s:%i' (%s)", pNewClient->mConnectHost, pNewClient->mConnectPort, zErrorMsg);
 		}
 	}
 	return false;
@@ -484,8 +476,11 @@ void NetworkConnectRequest_Receive()
 			gListenSocket	= NetImgui::Internal::Network::ListenStart(serverPort);
 			if( gListenSocket.load() == nullptr )
 			{
-				printf("Failed to start connection listen on port : %i", serverPort);
+				UI::Log(UI::eLogType::Error, "Unable to accept clients on port: %u", serverPort);
 				std::this_thread::sleep_for(std::chrono::milliseconds(500)); // Reduce Server listening socket open attempt frequency
+			}
+			else{
+				UI::Log(UI::eLogType::Info, "Waiting for clients on port: %u", serverPort);
 			}
 		}
 
@@ -505,6 +500,7 @@ void NetworkConnectRequest_Receive()
 					NetworkConnectionNew(pClientSocket, &newClient, nullptr, false);
 				}
 				else{
+					UI::Log(UI::eLogType::Error, "Could not connect to client (Too many connections on server already)");
 					NetImgui::Internal::Network::Disconnect(pClientSocket);
 				}
 			}
@@ -584,6 +580,7 @@ void NetworkConnectToClientConfig(const NetImguiServer::Config::Client& config, 
 	//---------------------------------------------------------------------------------------------
 	const auto startTime	= std::chrono::steady_clock::now();
 	bool bRemaining(attemptCount > 0);
+	bool bAnswered(false);
 	eStatus refusedStatus	= eStatus::Disconnected;
 	uint32_t refusedPort	= 0;
 	while( bRemaining && !gbShutdown )
@@ -617,9 +614,11 @@ void NetworkConnectToClientConfig(const NetImguiServer::Config::Client& config, 
 		if( !pReady->mpSocket ){
 			continue;
 		}
+		bAnswered = true;
 
 		const uint32_t freeIndex = RemoteClient::Client::GetFreeIndex();
 		if( freeIndex == RemoteClient::Client::kInvalidClient ){
+			UI::Log(UI::eLogType::Error, "Could not connect to client (Too many connections on server already)");
 			::Network::Disconnect(pReady->mpSocket);
 			break;
 		}
@@ -654,6 +653,10 @@ void NetworkConnectToClientConfig(const NetImguiServer::Config::Client& config, 
 		}
 	}
 
+	// Auto connect keeps trying until there is a client, only report the attempts asked by the user
+	if( bUserRequest && !bAnswered && !gbShutdown ){
+		UI::Log(UI::eLogType::Error, "No client waiting for a connection at '%s', ports %u to %u", config.mHostName, config.mHostPort, config.mHostPort + NETIMGUI_CLIENT_PORT_RETRY);
+	}
 	if( refusedPort != 0 ){
 		NetImguiServer::Config::Client::SetProperty_ConnectPort(config.mRuntimeID, refusedPort);
 	}

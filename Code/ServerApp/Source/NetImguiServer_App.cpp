@@ -150,6 +150,7 @@ bool AddTransientClientConfigFromString(const char* string)
 	}
 
 	if (cmdlineClient.mConnectAuto) {
+		UI::Log(UI::eLogType::Info, "External request to connect to client '%s:%u'", cmdlineClient.mHostName, cmdlineClient.mHostPort);
 		NetImguiServer::Config::Client::SetConfig(cmdlineClient);
 		return true;
 	}

@@ -1175,10 +1175,9 @@ void Test_ConnectSelection()
 	FolderStartup();
 	ServerStartup();
 	ServerRunFrames(3);
-	CHECK(IsWindowShown("Information")); // Instructions, only without any client
+	CHECK(IsWindowShown("Log"));
 	ConnectClientAt(clients[0], 0);
 	ServerRunFrames(10);
-	CHECK(!IsWindowShown("Information"));
 	CHECK(IsOnlyVisibleClient(0));
 
 	// Selection doesn't change by default
@@ -1203,6 +1202,47 @@ void Test_ConnectSelection()
 	ServerShutdown();
 }
 
+// Content of the log window, using its copy button
+void Test_LogWindow()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClientAt(client, 0);
+	DisconnectClient(client);
+	ServerRunFrames(10);
+	ClickItem("Log", {"Copy to clipboard"});
+	CHECK(gClipboard.find("\tInfo\tWaiting for clients on port") != std::string::npos);
+	CHECK(gClipboard.find("\tInfo\tConnected to client") < gClipboard.find("\tInfo\tDisconnected from client"));
+	CHECK(gClipboard.find("\tInfo\tDisconnected from client") != std::string::npos);
+
+	// Failed connection asked by the user
+	AddClientConfig(GetFreePort(), false);
+	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
+	CHECK(ServerWaitUntil([](){
+		ClickItem("Log", {"Copy to clipboard"});
+		return gClipboard.find("\tError\tNo client waiting for a connection") != std::string::npos;
+	}));
+
+	// Request from the commandline, or forwarded by another process
+	CHECK(App::AddTransientClientConfigFromString("127.0.0.1;1234"));
+	ClickItem("Log", {"Copy to clipboard"});
+	CHECK(gClipboard.find("\tInfo\tExternal request to connect to client '127.0.0.1:1234'") != std::string::npos);
+
+	// Identical messages are merged, and the oldest ones are dropped
+	for(int i(0); i<2000; ++i){
+		NetImguiServer::UI::Log(NetImguiServer::UI::eLogType::Error, "Entry %i", i/2);
+	}
+	NetImguiServer::UI::Log(NetImguiServer::UI::eLogType::Error, "Last");
+	ServerRunFrames(3);
+	ClickItem("Log", {"Copy to clipboard"});
+	CHECK(std::count(gClipboard.begin(), gClipboard.end(), '\n') == 1000);
+	CHECK(gClipboard.find("\tError\tEntry 0\n") == std::string::npos);
+	CHECK(gClipboard.find("\tError\tEntry 1\n") != std::string::npos);
+	CHECK(gClipboard.find("\tError\tLast\n") != std::string::npos);
+	ServerShutdown();
+}
+
 // Closing a client window asks for a confirmation first
 void Test_WindowClose()
 {
@@ -1211,6 +1251,7 @@ void Test_WindowClose()
 	ServerStartup();
 	ConnectClientAt(clients[0], 0);
 	ConnectClientAt(clients[1], 1);
+	SelectClient(0); // Last tab viewed is selected back, after closing the other client
 	SelectClient(1);
 	CHECK(!IsWindowShown("Confirmation##DEL"));
 	ClickTabClose(1);
@@ -1971,6 +2012,7 @@ const Test kTests[] =
 	{"MultipleClientsInput",		Test_MultipleClientsInput,			"Only the selected client receives the inputs", kExit_Success},
 	{"ServerFull",					Test_ServerFull,					"Clients over the limit are refused, until there is room for them", kExit_Success},
 	{"ConnectSelection",			Test_ConnectSelection,				"New client is only selected when first, or asking for it", kExit_Success},
+	{"LogWindow",					Test_LogWindow,						"Log can be copied, and drops its oldest entries", kExit_Success},
 	{"WindowClose",					Test_WindowClose,					"Closing a client window disconnects it, after a confirmation", kExit_Success},
 	{"WindowPlacement",				Test_WindowPlacement,				"Main window placement is saved, and always usable", kExit_Success},
 	{"MenuSettings",				Test_MenuSettings,					"Settings can be changed or canceled from the menu", kExit_Success},

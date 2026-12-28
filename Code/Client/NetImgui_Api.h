@@ -4,12 +4,12 @@
 //! @Name		: NetImgui
 //=================================================================================================
 //! @author		: Sammy Fatnassi
-//! @date		: 2026/12/27
-//! @version	: v1.13.10
+//! @date		: 2026/12/28
+//! @version	: v1.13.11
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.10"	// Server reports why a connection to a client failed
-#define NETIMGUI_VERSION_NUM	11310
+#define NETIMGUI_VERSION		"1.13.11"	// Added a log window to the Server
+#define NETIMGUI_VERSION_NUM	11311
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include

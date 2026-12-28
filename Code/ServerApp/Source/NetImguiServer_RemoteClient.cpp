@@ -167,6 +167,9 @@ void Client::ProcessPendingTextureCmds()
 				serverTex->mOwnerClientIndex = static_cast<int32_t>(mClientIndex);
 				mTextureTable.insert({pTextureCmd->mTextureClientID, serverTex} );
 			}
+			else{
+				UI::Log(UI::eLogType::Error, "Could not create a texture of client '%s' (format %i, size %ix%i)", mInfoName, static_cast<int>(pTextureCmd->mFormat), static_cast<int>(pTextureCmd->mWidth), static_cast<int>(pTextureCmd->mHeight));
+			}
 		}
 		// Update a Texture
 		else if(isUpdate && serverTex && serverTex->mTexData.Pixels != nullptr && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_WantDestroy && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_Destroyed)
@@ -177,6 +180,7 @@ void Client::ProcessPendingTextureCmds()
 			{
 				// Update bigger than texture should not happen, but left here as a precaution to avoid
 				// memory corruption. Could happen if there's an error with client/server re-using a texture ID somehow
+				UI::Log(UI::eLogType::Error, "Ignored a texture update of client '%s', bigger than the texture", mInfoName);
 			}
 			else
 			{

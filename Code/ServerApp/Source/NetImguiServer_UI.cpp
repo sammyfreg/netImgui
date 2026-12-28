@@ -1,5 +1,12 @@
+#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS	// 'localtime' may be unsafe
+#endif
 #include <stdio.h>
+#include <time.h>
 #include <algorithm>
+#include <deque>
+#include <mutex>
+#include <string>
 #include <NetImgui_Api.h>
 #include <Private/NetImgui_CmdPackets.h>
 
@@ -23,6 +30,7 @@ static const ImVec4		kColorBGClear							= ImVec4(0.8f,0.8f,0.8f, 1.f);	// Backg
 static const ImVec4		kColorBGTint							= ImVec4(1.f, 1.f, 1.f, 1.f);	// Tint applied to the main server window bg logo
 static const ImVec4			kColorTitle							= ImVec4(0.3f,1.0f,0.3f,1.f);	// Various Server title content color
 static const ImVec4			kColorContent						= ImVec4(0.7f,0.75f,0.7f,1.f);	// Various Server text content color
+static const ImVec4			kColorError							= ImVec4(1.0f,0.4f,0.4f,1.f);	// Log errors color
 static ImGuiID				gMainDockID							= 0;
 static float				gDisplayFPS							= 30.f;
 static auto					gLastUIUpdate						= std::chrono::steady_clock::now();
@@ -34,6 +42,42 @@ static uint32_t							gPopup_ConfirmDelete_ConfigIdx		= NetImguiServer::Config::
 static bool								gPopup_AboutNetImgui_Show			= false;
 static bool								gPopup_ServerConfig_Show			= false;
 static NetImguiServer::Config::Client*	gPopup_ClientConfig_pConfig			= nullptr;
+
+constexpr size_t						kLogCountMax						= 1000;	// Oldest log entries are dropped past this count
+struct LogEntry
+{
+	std::string	mTime;
+	std::string	mType;
+	std::string	mMessage;
+};
+static std::deque<LogEntry>				gLogEntries;
+static std::mutex						gLogLock;
+
+//=================================================================================================
+// Add an entry to the 'Log' window. Can be called from any thread
+//=================================================================================================
+void Log(eLogType type, const char* format, ...)
+{
+	std::lock_guard<std::mutex> guard(gLogLock);
+	char zTime[16], zMessage[512];
+	const time_t timeNow = time(nullptr);
+	strftime(zTime, sizeof(zTime), "%H:%M:%S", localtime(&timeNow));
+	va_list args;
+	va_start(args, format);
+	vsnprintf(zMessage, sizeof(zMessage), format, args);
+	va_end(args);
+	const char* zType = type == eLogType::Error ? "Error" : "Info";
+	printf("%s\t%s\t%s\n", zTime, zType, zMessage);
+
+	// Connection attempts can fail repeatedly, only keep the latest of identical messages
+	if( !gLogEntries.empty() && gLogEntries.back().mMessage == zMessage ){
+		gLogEntries.pop_back();
+	}
+	gLogEntries.push_back({zTime, zType, zMessage});
+	if( gLogEntries.size() > kLogCountMax ){
+		gLogEntries.pop_front();
+	}
+}
 
 //=================================================================================================
 // Convert a memory size to a displayable value
@@ -486,6 +530,86 @@ void DrawImguiContent_SetupDocking()
 }
 
 //=================================================================================================
+// Display the log window, with some instructions when no connection detected
+//=================================================================================================
+void DrawImguiContent_Log()
+{
+	bool hasConnection(false);
+	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i){
+		hasConnection |= RemoteClient::Client::Get(i).mbIsConnected;
+	}
+
+	const NetImgui::Internal::CmdBackground background; // Same look as the default background of clients
+	const float* bgColor	= background.mClearColor;
+	const float* bgTint		= background.mTextureTint;
+	ImGui::SetNextWindowDockID(gMainDockID, ImGuiCond_Once);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(bgColor[0], bgColor[1], bgColor[2], bgColor[3]));
+	const bool isVisible	= ImGui::Begin("Log");
+	ImGui::PopStyleColor();
+	if (isVisible)
+	{
+		DrawCenteredBackground(gpBackgroundTexture, ImVec4(bgTint[0], bgTint[1], bgTint[2], bgTint[3]));
+		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.f, 0.f, 0.f, 0.4f)); // Keep text readable over the background picture
+		if (!hasConnection)
+		{
+			ImGui::BeginChild("Information", ImVec2(0.f, 0.f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+			ImGui::TextColored(kColorTitle, "%s", "Purpose:");
+			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
+			ImGui::TextWrapped("This 'NetImgui Server' application allows connection to clients running with the 'NetImGui Library.");
+			ImGui::PopStyleColor();
+			ImGui::NewLine();
+
+			ImGui::TextColored(kColorTitle, "%s", "Instructions:");
+			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
+			ImGui::TextWrapped("There are 2 ways of establishing a connection between this Server and a Client.");
+			ImGui::TextWrapped(" (A) The client can connect directly to this server, using 'NetImgui::ConnectToApp(...)' on port %i", NetImguiServer::Config::Server::sPort);
+			ImGui::TextWrapped(" (B) The client can wait for a Server connection using 'NetImgui::ConnectFrom(...)' and adding the Client configuration on the Server.");
+			ImGui::PopStyleColor();
+			ImGui::NewLine();
+
+			ImGui::TextColored(kColorTitle, "%s", "Note:");
+			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
+			ImGui::TextWrapped("'Multiple clients can be connected to this server. Each client window can be undocked and moved around independently.");
+			ImGui::PopStyleColor();
+			ImGui::EndChild();
+		}
+
+		std::lock_guard<std::mutex> guard(gLogLock);
+		if (ImGui::Button("Copy to clipboard"))
+		{
+			std::string text;
+			for(const LogEntry& entry : gLogEntries){
+				text += entry.mTime + "\t" + entry.mType + "\t" + entry.mMessage + "\n";
+			}
+			ImGui::SetClipboardText(text.c_str());
+		}
+		if (ImGui::BeginTable("LogEntries", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY))
+		{
+			ImGui::TableSetupScrollFreeze(0, 1); // Keep headers visible
+			ImGui::TableSetupColumn("Time",		ImGuiTableColumnFlags_WidthFixed);
+			ImGui::TableSetupColumn("Type",		ImGuiTableColumnFlags_WidthFixed);
+			ImGui::TableSetupColumn("Message",	ImGuiTableColumnFlags_WidthStretch);
+			ImGui::TableHeadersRow();
+			for(const LogEntry& entry : gLogEntries)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, entry.mType == "Error" ? kColorError : kColorContent);
+				ImGui::TableNextColumn(); ImGui::TextUnformatted(entry.mTime.c_str());
+				ImGui::TableNextColumn(); ImGui::TextUnformatted(entry.mType.c_str());
+				ImGui::TableNextColumn(); ImGui::TextWrapped("%s", entry.mMessage.c_str());
+				ImGui::PopStyleColor();
+			}
+			// Follow new entries, unless user scrolled up
+			if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()){
+				ImGui::SetScrollHereY(1.f);
+			}
+			ImGui::EndTable();
+		}
+		ImGui::PopStyleColor();
+	}
+	ImGui::End();
+}
+
+//=================================================================================================
 // Display the dockable window of each connected client we can interact with
 //=================================================================================================
 void DrawImguiContent_Clients()
@@ -628,41 +752,6 @@ void DrawImguiContent_Clients()
 				client.mPendingClipboardOut.Assign(pClipboard);
 			}
 		}
-	}
-
-	//---------------------------------------------------------------------------------------------
-	// Display some instruction when no connection detected
-	//---------------------------------------------------------------------------------------------
-	if (!hasConnection)
-	{
-		ImGui::SetNextWindowBgAlpha(1.0);
-		ImGui::SetNextWindowDockID(gMainDockID, ImGuiCond_Always);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding , ImVec2(24.f,24.f));
-		if (ImGui::Begin("Information", nullptr, 0))
-		{
-			DrawCenteredBackground(gpBackgroundTexture, ImVec4(1.f, 1.f, 1.f, 0.15f));
-
-			ImGui::TextColored(kColorTitle, "%s", "Purpose:");
-			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
-			ImGui::TextWrapped("This 'NetImgui Server' application allows connection to clients running with the 'NetImGui Library.");
-			ImGui::PopStyleColor();
-			ImGui::NewLine();
-
-			ImGui::TextColored(kColorTitle, "%s", "Instructions:");
-			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
-			ImGui::TextWrapped("There are 2 ways of establishing a connection between this Server and a Client.");
-			ImGui::TextWrapped(" (A) The client can connect directly to this server, using 'NetImgui::ConnectToApp(...)' on port %i", NetImguiServer::Config::Server::sPort);
-			ImGui::TextWrapped(" (B) The client can wait for a Server connection using 'NetImgui::ConnectFrom(...)' and adding the Client configuration on the Server.");
-			ImGui::PopStyleColor();
-			ImGui::NewLine();
-
-			ImGui::TextColored(kColorTitle, "%s", "Note:");
-			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
-			ImGui::TextWrapped("'Multiple clients can be connected to this server. Each client window can be undocked and moved around independently.");
-			ImGui::PopStyleColor();
-		}
-		ImGui::End();
-		ImGui::PopStyleVar();
 	}
 
 	ImGui::PopStyleVar(3);
@@ -971,6 +1060,7 @@ ImVec4 DrawImguiContent()
 
 	DrawImguiContent_MainMenu();
 	DrawImguiContent_SetupDocking();
+	DrawImguiContent_Log(); // Before the clients, so they are the ones selected when appearing at the same time
 	DrawImguiContent_Clients();
 	//ImGui::ShowDemoWindow();
 	ImGui::PopFont();
