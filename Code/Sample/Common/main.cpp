@@ -59,7 +59,7 @@ int main(int, char**)
 
 	// Setup Dear ImGui context
 	IMGUI_CHECKVERSION();
-	ImGui::CreateContext();
+	ImGuiContext* pMainContext = ImGui::CreateContext(); // @SAMPLE_EDIT (keep the context)
 	ImGuiIO& io		= ImGui::GetIO(); (void)io;
 	io.ConfigFlags	|= ImGuiConfigFlags_NavEnableKeyboard;		// Enable Keyboard Controls
 	io.ConfigFlags	|= ImGuiConfigFlags_NavEnableGamepad;		// Enable Gamepad Controls
@@ -252,6 +252,7 @@ int main(int, char**)
 	}
 
 	// Cleanup
+	ImGui::SetCurrentContext(pMainContext); // @SAMPLE_EDIT (sample can leave another context active)
 	ImGui_ImplDX11_Shutdown();
 	ImGui_ImplWin32_Shutdown();
 	sample.Shutdown(); // @SAMPLE_EDIT

@@ -104,7 +104,7 @@ exit /b %errorlevel%
 	set NetImguiName=%~nx1
 	set NetImguiName=%NetImguiName:-=_%
 	set NetImguiName=%NetImguiName:.=_%
-	set NetImguiName=ProjectCompatibility_%NetImguiName%
+	set NetImguiName=TestCompat_%NetImguiName%
 exit /b 0
 
 

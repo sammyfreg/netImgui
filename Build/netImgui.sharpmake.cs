@@ -165,6 +165,7 @@ namespace NetImgui
 	[Sharpmake.Generate] public class ProjectSample_Textures	: ProjectSample { public ProjectSample_Textures() 	: base("SampleTextures"){} }
 	[Sharpmake.Generate] public class ProjectSample_NewFrame	: ProjectSample { public ProjectSample_NewFrame()	: base("SampleNewFrame"){} }
 	[Sharpmake.Generate] public class ProjectSample_Background	: ProjectSample { public ProjectSample_Background()	: base("SampleBackground"){} }
+	[Sharpmake.Generate] public class ProjectSample_LocalOverlay: ProjectSample { public ProjectSample_LocalOverlay(): base("SampleLocalOverlay"){} }
 	[Sharpmake.Generate] public class ProjectSample_Index16Bits	: ProjectSample { public ProjectSample_Index16Bits(): base("SampleIndex"){ Name = "SampleIndex16Bits"; } }
 	[Sharpmake.Generate] public class ProjectSample_Index32Bits	: ProjectSample { public ProjectSample_Index32Bits(): base("SampleIndex", true){ Name = "SampleIndex32Bits"; } }	
 
@@ -411,6 +412,7 @@ namespace NetImgui
 			conf.AddProject<ProjectSample_Compression>(target, false, SolutionFolder);			
 			conf.AddProject<ProjectSample_Textures>(target, false, SolutionFolder);
 			conf.AddProject<ProjectSample_Background>(target, false, SolutionFolder);
+			conf.AddProject<ProjectSample_LocalOverlay>(target, false, SolutionFolder);
 			conf.AddProject<ProjectSample_Index16Bits>(target, false, SolutionFolder);
 			conf.AddProject<ProjectSample_Index32Bits>(target, false, SolutionFolder);
 			conf.AddProject<ProjectSample_Disabled>(target, false, SolutionFolder);

@@ -1005,6 +1005,74 @@ void Test_LocalSettings()
 	ClientShutdown();
 }
 
+// Connection changed by the content being drawn (a 'Disconnect' button for example), in the middle of a frame.
+// The frame must complete normally, and the program get its settings back on the next one
+void ConnectionChangeInFrame(bool bUseHooks)
+{
+	FakeServer server;
+	ClientStartup();
+	REQUIRE(server.Listen());
+
+	auto drawFrame = [bUseHooks](auto drawContent)
+	{
+		if( bUseHooks ){
+			ImGui::NewFrame();
+			drawContent();
+			ImGui::Render();
+			ClientUpdateTextures();
+		}
+		else{
+			DrawFrame(drawContent);
+		}
+	};
+	auto checkLocalFrame = [&drawFrame]()
+	{
+		CHECK(!NetImgui::IsDrawing());
+		CHECK(!NetImgui::IsConnected());
+		bool bIsRemote = true;
+		drawFrame([&](){ bIsRemote = NetImgui::IsDrawingRemote(); DrawWindow("Local"); });
+		CHECK(!bIsRemote);
+		CHECK(!NetImgui::gpClientInfo->IsContextOverriden());
+		CHECK(ImGui::GetIO().DisplaySize.x == kLocalDisplaySize.x);
+		CHECK(ImGui::GetIO().DisplaySize.y == kLocalDisplaySize.y);
+	};
+
+	// Disconnect while drawing, more than once to make sure that nothing is left from the previous time
+	for(int i(0); i<2; ++i)
+	{
+		Connect(server);
+		bool bIsRemote = false;
+		drawFrame([&]()
+		{
+			bIsRemote = NetImgui::IsDrawingRemote();
+			DrawWindow("Remote");
+			NetImgui::Disconnect();
+			DrawWindow("Remote");
+		});
+		CHECK(bIsRemote);
+		checkLocalFrame();
+	}
+
+	// Connect again while drawing for the current connection
+	Connect(server);
+	drawFrame([&](){ DrawWindow("Remote"); REQUIRE(ClientConnect(server)); });
+	REQUIRE(server.AcceptAndHandshake());
+	REQUIRE(WaitUntil([](){ return NetImgui::IsConnected(); }));
+	SendInput(server);
+	const uint32_t frameCount = server.mFrameCount;
+	CHECK(WaitUntil([&]()
+	{
+		drawFrame([](){ DrawWindow("Remote"); });
+		server.Update();
+		return server.mFrameCount > frameCount;
+	}));
+	drawFrame([](){ NetImgui::Disconnect(); });
+	checkLocalFrame();
+	ClientShutdown();
+}
+void Test_ConnectionChangeInFrame()			{ ConnectionChangeInFrame(false); }
+void Test_ConnectionChangeInFrameHooks()	{ ConnectionChangeInFrame(true); }
+
 // Shutdown must wait on the communication thread, even when it hasn't really started yet
 static std::atomic_bool sbShutdownDone(false);
 static std::atomic_bool sbThreadLate(false);
@@ -1088,6 +1156,8 @@ const Test kTests[] =
 	{"TextureDestroyDisconnected",	Test_TextureDestroyDisconnected,	"Destroyed textures are released while disconnected", kExit_Success},
 	{"TextureOfflineChange",		Test_TextureOfflineChange,			"Textures changed while disconnected are released, next server only gets the existing ones", kExit_Success},
 	{"LocalSettings",				Test_LocalSettings,					"Local display settings are restored after a disconnect, even with skipped frames", kExit_Success},
+	{"ConnectionChangeInFrame",		Test_ConnectionChangeInFrame,		"Connection can be changed while drawing, using NetImgui NewFrame/EndFrame", kExit_Success},
+	{"ConnectionChangeInFrameHooks",Test_ConnectionChangeInFrameHooks,	"Connection can be changed while drawing, using Dear ImGui NewFrame/Render", kExit_Success},
 	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown waits for a communication thread that is still starting", kExit_Success},
 	{"DisconnectSilentServer",		Test_DisconnectSilentServer,		"Disconnecting never waits on a server that does not answer", kExit_Success},
 };

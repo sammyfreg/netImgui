@@ -48,6 +48,20 @@ static void RestoreFrameSettings(const Client::ClientInfo& client)
 }
 
 //=================================================================================================
+// Give the context back to the program, once disconnected.
+// Can be called while drawing (from a 'Disconnect' button for example), when the context must be left
+// untouched for the frame to complete normally. The next 'NewFrame' takes care of it instead.
+//=================================================================================================
+static void ReleaseContext(Client::ClientInfo& client)
+{
+	if( !client.mbIsDrawing )
+	{
+		client.ContextRestore();
+		client.ContextRemoveHooks();
+	}
+}
+
+//=================================================================================================
 void DefaultStartCommunicationThread(void ComFunctPtr(void*), void* pClient)
 //=================================================================================================
 {
@@ -81,8 +95,7 @@ static Client::ClientInfo* PrepareConnection(const char* clientName, FontCreateF
 		return nullptr;
 	}
 
-	client.ContextRestore();		// Restore context setting override, after a disconnect
-	client.ContextRemoveHooks();	// Remove hooks callback only when completely disconnected
+	ReleaseContext(client);
 
 	StringCopy(client.mName, (clientName == nullptr || clientName[0] == 0 ? "Unnamed" : clientName));
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
@@ -171,8 +184,7 @@ void Disconnect(void)
 		Network::Disconnect(pPendingSocket);
 	}
 
-	client.ContextRestore();
-	client.ContextRemoveHooks();
+	ReleaseContext(client);
 }
 
 //=================================================================================================
@@ -300,11 +312,6 @@ bool NewFrame(bool bSupportFrameSkip)
 	{
 		// Restore context setting override, after a disconnect
 		client.ContextRestore();
-
-		// Remove hooks callback only when completly disconnected
-		if (!client.IsConnectPending()){
-			client.ContextRemoveHooks();
-		}
 	}
 
 	// A new frame is expected, update the current time of the drawing context, and let Imgui know to prepare a new drawing frame
@@ -382,6 +389,12 @@ void EndFrame(void)
 	client.mbIsRemoteDrawing	= false;
 	client.mbIsDrawing			= false;
 	client.mbValidDrawFrame		= false;
+
+	// Remove hooks callback only when completely disconnected, and the context was restored by 'NewFrame'.
+	// Note: Not done in 'NewFrame', since this function can also be called by a hook and would be skipped
+	if( !client.IsConnected() && !client.IsConnectPending() && !client.IsContextOverriden() ){
+		client.ContextRemoveHooks();
+	}
 }
 
 //=================================================================================================
@@ -620,6 +633,7 @@ void Shutdown()
 
 	Disconnect();
 	WaitForClientInactive(*gpClientInfo);
+	gpClientInfo->ContextRestore();	// There won't be another 'NewFrame' to do it, when 'Disconnect' was called while drawing
 	Network::Shutdown();
 
 	netImguiDeleteSafe(gpClientInfo);
