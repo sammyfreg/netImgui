@@ -25,7 +25,8 @@ NetImguiImDrawData::NetImguiImDrawData()
 // Client Constructor
 //=================================================================================================
 Client::Client()
-: mPendingTextureReadIndex(0)
+: mFileCancelCount(0)
+, mPendingTextureReadIndex(0)
 , mPendingTextureWriteIndex(0)
 , mbIsFree(true)
 , mbCompressionSkipOncePending(false)
@@ -224,6 +225,241 @@ void Client::ProcessPendingTextureCmds()
 	}
 }
 
+#if SERVER_SENDFILE_ENABLED
+constexpr size_t	kPendingFileMax		= 16;	// Files of a client waiting on the user, refuse the next ones past this count
+constexpr char		kFileCancelReason[]	= "Several files in a row were canceled, reconnect the client to accept its files again";
+constexpr uint32_t	kFileCancelMax		= 3;	// Refuse files of a client without asking anymore, once the user canceled this many in a row
+
+//=================================================================================================
+// Replace characters that are invalid in a filename, or that can be used to mislead the user on
+// what is about to be saved ('%' because file dialogs can expand environment variables, and
+// invisible Unicode characters changing the text direction because they can hide the extension)
+//=================================================================================================
+static std::string GetSafeFilename(const char* filename)
+{
+	// Never keep any folder
+	std::string safeName(filename);
+	const size_t folderEnd = safeName.find_last_of("/\\");
+	if( folderEnd != std::string::npos ){
+		safeName.erase(0, folderEnd+1);
+	}
+
+	for(const char* hidden : {	"\xE2\x80\x8B", "\xE2\x80\x8C", "\xE2\x80\x8D", "\xE2\x80\x8E", "\xE2\x80\x8F",	// U+200B to U+200F
+								"\xE2\x80\xAA", "\xE2\x80\xAB", "\xE2\x80\xAC", "\xE2\x80\xAD", "\xE2\x80\xAE",	// U+202A to U+202E
+								"\xE2\x81\xA6", "\xE2\x81\xA7", "\xE2\x81\xA8", "\xE2\x81\xA9", "\xD8\x9C"})	// U+2066 to U+2069, U+061C
+	{
+		for(size_t pos = safeName.find(hidden); pos != std::string::npos; pos = safeName.find(hidden, pos)){
+			safeName.replace(pos, strlen(hidden), "_");
+		}
+	}
+
+	for(char& character : safeName)
+	{
+		if( static_cast<unsigned char>(character) < 0x20 || character == 0x7F || strchr("<>:\"|?*%", character) ){
+			character = '_';
+		}
+	}
+
+	// Windows ignores them, 'file.exe.' is the same as 'file.exe'
+	while( !safeName.empty() && (safeName.back() == '.' || safeName.back() == ' ') ){
+		safeName.pop_back();
+	}
+	return safeName.empty() ? "Unnamed" : safeName;
+}
+
+//=================================================================================================
+// Only accept folders located under the receive folder. Refuses absolute paths (including
+// network ones, since only looking at them can send the user credentials to another computer) and '..'
+//=================================================================================================
+static bool IsSafeFolder(const std::string& folder)
+{
+	if( folder.empty() ){
+		return true;
+	}
+	if( folder[0] == '/' || folder[0] == '\\' || folder.find_first_of("<>:\"|?*%") != std::string::npos ){
+		return false;
+	}
+	for(size_t start(0), end(0); start < folder.size(); start = end+1)
+	{
+		end							= std::min(folder.find_first_of("/\\", start), folder.size());
+		const std::string name		= folder.substr(start, end-start);
+		const bool bOnlyDots		= name.find_first_not_of(". ") == std::string::npos; // Spaces included, since Windows ignores the ones at the end
+		if( bOnlyDots && !name.empty() && name != "." ){
+			return false;
+		}
+	}
+	return true;
+}
+
+//=================================================================================================
+// Name picked by the user that needs a confirmation. Files of a blocked type never get here, unless
+// the user gives them such a name. The other types are not blocked but can also run code or change
+// settings. Can't list every type of a computer, others still have the Windows warning
+//=================================================================================================
+static bool IsRiskyFile(const std::string& path)
+{
+	static const char* const kRiskyExtensions[] = {
+		".drv", ".ocx", ".efi", ".gadget", ".application", ".appref-ms", ".vsix",										// Programs and installers
+		".psd1", ".ps1xml", ".psc1", ".py", ".pyw", ".pyc", ".pyz", ".sh", ".ahk",									// Scripts
+		".url", ".scf", ".inf", ".hlp", ".job", ".theme", ".themepack", ".library-ms", ".search-ms", ".searchconnector-ms", ".settingcontent-ms", ".rdp",	// Shortcuts and settings
+		".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".xlsb", ".pptm", ".potm", ".ppam", ".ppsm", ".sldm", ".iqy", ".slk"};	// Documents with macros
+
+	std::string name = path;
+	name.erase(name.find_last_not_of(". ") + 1);			// Ignored by Windows
+	for(char& character : name){
+		character = character >= 'A' && character <= 'Z' ? static_cast<char>(character - 'A' + 'a') : character;
+	}
+	return	NetImgui::Internal::IsFileBlocked(path.c_str(), nullptr, 0) ||
+			std::any_of(std::begin(kRiskyExtensions), std::end(kRiskyExtensions), [&](const char* risky){
+				const size_t length = strlen(risky);
+				return name.size() >= length && name.compare(name.size() - length, length, risky) == 0;
+			});
+}
+#endif // SERVER_SENDFILE_ENABLED
+
+//=================================================================================================
+// Receive a file, and queue it for the main thread to ask the user (Communication Thread)
+//=================================================================================================
+void Client::ReceiveFile(NetImgui::Internal::CmdSendFile* pCmdFile)
+{
+#if SERVER_SENDFILE_ENABLED
+	const char* refusedReason(nullptr);
+	const uint64_t fileSizeMax			= mFileSizeMaxMB * NetImgui::Internal::kMegabyte;
+	const std::string filename			= GetSafeFilename(pCmdFile->mFilename);
+	const unsigned long long fileSize	= pCmdFile->mFileSize;
+	const bool bBlocked					= NetImgui::Internal::IsFileBlocked(filename.c_str(), pCmdFile->mpFileData.Get(), pCmdFile->mFileSize);
+	{
+		std::lock_guard<std::mutex> guard(mPendingFilesLock);
+		uint64_t pendingSize(pCmdFile->mSize);
+		for(const NetImgui::Internal::CmdSendFile* pPendingFile : mPendingFiles){
+			pendingSize += pPendingFile->mSize;
+		}
+
+		// Limits the memory a client can use, and prevents it from flooding the user with dialogs
+		refusedReason	= fileSizeMax == 0													? "It isn't on the local network"
+						: bBlocked															? "This type of file can run something on this computer, and is always blocked"
+						: mFileCancelCount >= kFileCancelMax								? kFileCancelReason
+						: mPendingFiles.size() >= kPendingFileMax							? "Too many files are already waiting"
+						: pendingSize > NetImgui::Internal::GetCmdSize_SendFile(fileSizeMax)? "Files already waiting are too big"
+																							: nullptr;
+		if( !refusedReason ){
+			// Logged before the main thread can process it
+			UI::Log(UI::eLogType::Info, "Received file '%s' (%llu bytes) from client '%s:%i'", filename.c_str(), fileSize, mConnectHost, mConnectPort);
+			mPendingFiles.push_back(pCmdFile);
+			return;
+		}
+	}
+	UI::Log(UI::eLogType::Error, "Refused file '%s' (%llu bytes) from client '%s:%i': %s", filename.c_str(), fileSize, mConnectHost, mConnectPort, refusedReason);
+#endif
+	NetImgui::Internal::netImguiDelete(pCmdFile);
+}
+
+//=================================================================================================
+// Ask the user where to save the oldest file received from Client, then save it.
+// Blocks the main thread while waiting on the user, communication threads keep running.
+//=================================================================================================
+bool Client::ProcessPendingFile()
+{
+#if SERVER_SENDFILE_ENABLED
+	NetImgui::Internal::CmdSendFile* pCmdFile(nullptr);
+	{
+		std::lock_guard<std::mutex> guard(mPendingFilesLock);
+		if( mPendingFiles.empty() ){
+			return false;
+		}
+		pCmdFile = mPendingFiles.front();
+		mPendingFiles.erase(mPendingFiles.begin());
+	}
+
+	const std::string filename			= GetSafeFilename(pCmdFile->mFilename);
+	const unsigned long long fileSize	= pCmdFile->mFileSize;
+	// Files received before the user was asked about the previous ones
+	if( mFileCancelCount >= kFileCancelMax )
+	{
+		UI::Log(UI::eLogType::Error, "Refused file '%s' (%llu bytes) from client '%s:%i': %s", filename.c_str(), fileSize, mConnectHost, mConnectPort, kFileCancelReason);
+	}
+	else
+	{
+		// The client picks its own name, always show where it really comes from
+		const bool bSafeFolder = IsSafeFolder(pCmdFile->mFolder);
+		char zTitle[512];
+		NetImgui::Internal::StringFormat(zTitle, "Save file '%s' (%llu bytes) received from '%s:%i' (%s)", filename.c_str(), fileSize, mConnectHost, mConnectPort, mInfoName);
+		if( !bSafeFolder ){
+			UI::Log(UI::eLogType::Error, "Ignored the folder asked by client '%s:%i' for file '%s', it must be relative to the receive folder", mConnectHost, mConnectPort, filename.c_str());
+		}
+
+		// The user can change the name in the dialog, look at the final one
+		std::string path;
+		bool bAccepted = App::HAL_SelectSaveFile(zTitle, Config::Server::sFileReceiveFolder.c_str(), bSafeFolder ? pCmdFile->mFolder : "", filename.c_str(), path);
+		const char* cancelReason = "File dialog was canceled";
+		if( bAccepted && IsRiskyFile(path) )
+		{
+			cancelReason = "User declined the warning about this type of file";
+			const std::string message = "This type of file can run programs or change settings on this computer:\n" + path + "\n\n"
+										"It was sent by '" + mConnectHost + ":" + std::to_string(mConnectPort) + "'. Only save it if you trust this client, and were expecting this file.\n\n"
+										"Save it anyway?";
+			bAccepted = App::HAL_ConfirmWarning("Save a potentially harmful file?", message.c_str());
+		}
+
+		if( !bAccepted )
+		{
+			mFileCancelCount++;
+			UI::Log(UI::eLogType::Info, "File '%s' (%llu bytes) from client '%s:%i' not saved: %s", filename.c_str(), fileSize, mConnectHost, mConnectPort, cancelReason);
+		}
+		else
+		{
+			mFileCancelCount = 0;
+			std::string error;
+			if( App::HAL_SaveFile(path.c_str(), pCmdFile->mpFileData.Get(), pCmdFile->mFileSize, error) ){
+				UI::Log(UI::eLogType::Info, "Saved file '%s' (%llu bytes) from client '%s:%i' to '%s'", filename.c_str(), fileSize, mConnectHost, mConnectPort, path.c_str());
+			}
+			else{
+				UI::Log(UI::eLogType::Error, "Could not save file '%s' (%llu bytes) from client '%s:%i' to '%s': %s", filename.c_str(), fileSize, mConnectHost, mConnectPort, path.c_str(), error.c_str());
+			}
+		}
+	}
+	NetImgui::Internal::netImguiDelete(pCmdFile);
+	return true;
+#else
+	return false;
+#endif
+}
+
+//=================================================================================================
+// The clipboard is only shared with a client that the user is interacting with. Being the selected
+// window isn't enough, since a client can ask for it when connecting
+//=================================================================================================
+bool Client::IsUserInput()const
+{
+	if( !mbIsVisible ){
+		return false;
+	}
+
+	// The window only gets the focus after the first click on it
+	if( ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) ){
+		for(int button(0); button < ImGuiMouseButton_COUNT; ++button){
+			if( ImGui::IsMouseClicked(button) ){
+				return true;
+			}
+		}
+	}
+
+	if( ImGui::IsWindowFocused() ){
+		for(int key(ImGuiKey_NamedKey_BEGIN); key < ImGuiKey_MouseLeft; ++key){
+			if( ImGui::IsKeyPressed(static_cast<ImGuiKey>(key), false) ){
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool Client::IsInUse()const
+{
+	constexpr auto kDuration = std::chrono::seconds(10); // Leaves time for a slow client to answer a 'copy' request
+	return mbIsVisible && std::chrono::steady_clock::now() - mLastUserInputTime < kDuration;
+}
+
 //=================================================================================================
 // Reset the client values, for a new connection
 //=================================================================================================
@@ -274,6 +510,13 @@ void Client::Uninitialize()
 		mPendingTextureReadIndex = mPendingTextureReadIndex + 1;
 	}
 
+	// Files received but not saved yet
+	for( NetImgui::Internal::CmdSendFile* pCmdFile : mPendingFiles ){
+		NetImgui::Internal::netImguiDelete(pCmdFile);
+	}
+	mPendingFiles.clear();
+	mFileCancelCount = 0;
+
 	mPendingImguiDrawDataIn.Free();
 	mPendingClipboardIn.Free();
 	mPendingBackgroundIn.Free();
@@ -301,8 +544,12 @@ void Client::Uninitialize()
 	mBGNeedUpdate					= true;
 
 	// Values specific to the previous client. Visibility and area size must be cleared too,
-	// for the next client to be seen as displayed for the first time (and receive the clipboard)
+	// for the next client to be seen as displayed for the first time
 	mbIsVisible						= false;
+	mbIsActive						= false;
+	mClipboardID					= 0;
+	mLastUserInputTime				= std::chrono::steady_clock::time_point();
+	mLastSelectTime					= std::chrono::steady_clock::time_point();
 	mAreaSizeX						= 0;
 	mAreaSizeY						= 0;
 	mMouseWheelPos[0]				= 0.f;
@@ -332,6 +579,9 @@ void Client::Release()
 void Client::SetName(const char* name)
 {
 	NetImgui::Internal::StringCopy(mInfoName, name);
+	for(char& character : mInfoName){
+		character = character != 0 && static_cast<unsigned char>(character) < 0x20 ? ' ' : character; // No new line, to not add fake entries to the log
+	}
 	NetImguiServer::Config::Client clientConfig;
 	if( NetImguiServer::Config::Client::GetConfigByID(mClientConfigID, clientConfig) ){
 		NetImgui::Internal::StringFormat(mWindowID, "%s (%s #%u)###%i", mInfoName, clientConfig.mClientName, mConfigClientNumber, static_cast<int>(mClientIndex));

@@ -24,6 +24,8 @@ static constexpr char kConfigField_ServerWindowPlacementY[]		= "ServerWindowPlac
 static constexpr char kConfigField_ServerWindowPlacementW[]		= "ServerWindowPlacementW";
 static constexpr char kConfigField_ServerWindowPlacementH[]		= "ServerWindowPlacementH";
 static constexpr char kConfigField_ServerWindowMaximized[]		= "ServerWindowMaximized";
+static constexpr char kConfigField_ServerClipboardShare[]		= "ClipboardShare";
+static constexpr char kConfigField_ServerFileReceiveFolder[]	= "FileReceiveFolder";
 
 static constexpr char kConfigField_Note[]						= "Note";
 static constexpr char kConfigField_Version[]					= "Version";
@@ -35,6 +37,7 @@ static constexpr char kConfigField_AutoConnect[]				= "Auto";
 static constexpr char kConfigField_BlockTakeover[]				= "BlockTakeover";
 static constexpr char kConfigField_DPIScaleEnabled[]			= "DPIScaleEnabled";
 
+// Default Server Config Values
 uint32_t	Server::sPort				= NetImgui::kDefaultServerPort;
 float		Server::sRefreshFPSActive	= 30.f;
 float		Server::sRefreshFPSInactive	= 30.f;
@@ -43,6 +46,8 @@ bool		Server::sCompressionEnable	= true;
 float		Server::sFontSize			= 16.f;
 int			Server::sWindowPlacement[4]	= {100, 100, 1280, 1024};
 bool		Server::sWindowMaximized	= false;
+bool		Server::sClipboardShare		= true;
+std::string	Server::sFileReceiveFolder	= Server::kFileReceiveFolderDefault;
 
 //=================================================================================================
 // The user config is created when the main config file is readonly
@@ -308,9 +313,9 @@ bool Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings
 {
 	nlohmann::json configRoot;
 	configRoot[kConfigField_Version]	= eVersion::_Latest;
-	configRoot[kConfigField_Note]		= configFileType == eConfigType::Local	? "NetImgui Server's list of Clients (Using JSON format) Local File."
+	configRoot[kConfigField_Note]		= configFileType == eConfigType::Local		? "NetImgui Server's list of Clients (Using JSON format) Local File."
 										: configFileType == eConfigType::Local2nd	? "NetImgui Server's list of Clients (Using JSON format) 2nd Local File."
-																				: "NetImgui Server's list of Clients (Using JSON format) Shared File.";
+																					: "NetImgui Server's list of Clients (Using JSON format) Shared File.";
 	if( writeServerSettings ){
 		configRoot[kConfigField_ServerPort]					= Server::sPort;
 		configRoot[kConfigField_ServerRefreshActive]		= Server::sRefreshFPSActive;
@@ -323,6 +328,8 @@ bool Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings
 		configRoot[kConfigField_ServerWindowPlacementW]		= Server::sWindowPlacement[2];
 		configRoot[kConfigField_ServerWindowPlacementH]		= Server::sWindowPlacement[3];
 		configRoot[kConfigField_ServerWindowMaximized]		= Server::sWindowMaximized;
+		configRoot[kConfigField_ServerClipboardShare]		= Server::sClipboardShare;
+		configRoot[kConfigField_ServerFileReceiveFolder]	= Server::sFileReceiveFolder;
 	}
 
 	int clientToSaveCount(0);
@@ -416,6 +423,11 @@ void Client::LoadConfigFile(eConfigType configFileType)
 	Server::sWindowPlacement[2] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementW,			Server::sWindowPlacement[2]);
 	Server::sWindowPlacement[3] = GetPropertyValue(configRoot, kConfigField_ServerWindowPlacementH,			Server::sWindowPlacement[3]);
 	Server::sWindowMaximized	= GetPropertyValue(configRoot, kConfigField_ServerWindowMaximized,			Server::sWindowMaximized);
+	Server::sClipboardShare		= GetPropertyValue(configRoot, kConfigField_ServerClipboardShare,			Server::sClipboardShare);
+	Server::sFileReceiveFolder	= GetPropertyValue(configRoot, kConfigField_ServerFileReceiveFolder,		Server::sFileReceiveFolder);
+	if( Server::sFileReceiveFolder.empty() ){
+		Server::sFileReceiveFolder = Server::kFileReceiveFolderDefault; // Never end up in the Server executable folder by mistake
+	}
 
 	if( configVersion >= static_cast<uint32_t>(eVersion::Initial) )
 	{

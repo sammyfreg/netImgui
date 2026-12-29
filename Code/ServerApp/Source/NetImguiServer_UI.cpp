@@ -228,6 +228,61 @@ void Popup_ConfirmDisconnect()
 	}
 }
 
+#if NETIMGUI_SERVER_APPROVAL_ENABLED
+//=================================================================================================
+// Ask the user before accepting an unknown client
+//=================================================================================================
+void Popup_ConfirmConnection()
+{
+	// Dear ImGui only supports 1 of these popups at a time, let the user finish with the other one
+	const bool bOtherPopup =	gPopup_ConfirmDisconnect_ClientIdx != kClientRemoteInvalid || gPopup_AboutNetImgui_Show || gPopup_ServerConfig_Show ||
+								gPopup_ConfirmDelete_ConfigIdx != NetImguiServer::Config::Client::kInvalidRuntimeID || gPopup_ClientConfig_pConfig != nullptr;
+	static std::string sAddress;
+	static std::chrono::steady_clock::time_point sShownTime;
+	Network::ApprovalRequest request;
+	if( bOtherPopup || !Network::GetApprovalRequest(request) ){
+		sAddress.clear();
+		return;
+	}
+	if( sAddress != request.mAddress ){
+		sAddress	= request.mAddress;
+		sShownTime	= std::chrono::steady_clock::now();
+	}
+
+	if( BeginCenteredPopup("New client##Approval", nullptr) )
+	{
+		const float width = ImGui::CalcTextSize("Address  ").x;
+		ImGui::NewLine();
+		ImGui::TextUnformatted("An unknown client wants to connect to this server.");
+		ImGui::NewLine();
+		ImGui::TextUnformatted("Address");	ImGui::SameLine(width); ImGui::TextColored(kColorContent, ": %s", request.mAddress.c_str());
+		ImGui::TextUnformatted("Host");		ImGui::SameLine(width); ImGui::TextColored(kColorContent, ": %s", request.mHostName.c_str());
+		ImGui::TextUnformatted("Name");		ImGui::SameLine(width); ImGui::TextColored(kColorContent, ": %s (picked by the client, not verified)", request.mClientName.c_str());
+		ImGui::NewLine();
+		ImGui::TextUnformatted("Once allowed, it can display its content, and receives what you type and copy while using it.");
+		ImGui::TextUnformatted("Your answer applies to every client of this address, until the server is closed.");
+		ImGui::NewLine();
+		ImGui::Separator();
+
+		// The popup can appear while the user is busy with something else, avoid an accidental answer:
+		// no answer accepted at first, and never with the keyboard
+		const bool bTooSoon = std::chrono::steady_clock::now() - sShownTime < std::chrono::milliseconds(750);
+		ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+		ImGui::BeginDisabled(bTooSoon);
+		if( ImGui::Button("Refuse", ImVec2(ImGui::GetContentRegionAvail().x / 2.f, 0)) ){
+			Network::SetApproval(request.mAddress, false);
+		}
+		ImGui::SameLine();
+		if( ImGui::Button("Allow", ImVec2(ImGui::GetContentRegionAvail().x, 0)) ){
+			Network::SetApproval(request.mAddress, true);
+		}
+		ImGui::EndDisabled();
+		ImGui::PopItemFlag();
+		ImGui::EndPopup();
+	}
+}
+#endif
+
 //=================================================================================================
 // Display information about NetImgui Server application
 //=================================================================================================
@@ -269,8 +324,10 @@ void Popup_ServerConfig()
 	static float sEditRefreshFPSActive		= 0;
 	static float sEditRefreshFPSInactive	= 0;
 	static bool sEditCompressionEnable		= true;
+	static bool sEditClipboardShare			= true;
 	static int sEditServerFontSize			= 0;
 	static float sSavedDPIScalePourcentage	= 0.f;
+	static char sEditFileReceiveFolder[512]	= {};
 	if( gPopup_ServerConfig_Show )
 	{
 		if( sEditPort == -1 ){
@@ -278,8 +335,10 @@ void Popup_ServerConfig()
 			sEditRefreshFPSActive		= NetImguiServer::Config::Server::sRefreshFPSActive;
 			sEditRefreshFPSInactive		= NetImguiServer::Config::Server::sRefreshFPSInactive;
 			sEditCompressionEnable		= NetImguiServer::Config::Server::sCompressionEnable;
+			sEditClipboardShare			= NetImguiServer::Config::Server::sClipboardShare;
 			sEditServerFontSize			= (int)NetImguiServer::Config::Server::sFontSize;
 			sSavedDPIScalePourcentage	= NetImguiServer::Config::Server::sDPIScaleRatio;
+			NetImgui::Internal::StringCopy(sEditFileReceiveFolder, NetImguiServer::Config::Server::sFileReceiveFolder.c_str());
 		}
 
 		if (BeginCenteredPopup("Server Configuration", &gPopup_ServerConfig_Show))
@@ -323,6 +382,16 @@ void Popup_ServerConfig()
 				ImGui::SetTooltip("Amount of Font scaling applied on high resolution monitors.\n(Helps with tiny text)");
 			}
 
+			// --- Files received ---
+		#if SERVER_SENDFILE_ENABLED
+			ImGui::InputText("File Receive Folder", sEditFileReceiveFolder, sizeof(sEditFileReceiveFolder));
+			if( ImGui::IsItemHovered() ){
+				ImGui::SetTooltip(	"Where files sent by clients are saved by default, before adding the folder asked by the client.\n"
+									"Can be relative to the server executable, or an absolute path.\n"
+									"Note: You always confirm the final name and location of each file.");
+			}
+		#endif
+
 			// --- Data Compression ---
 			ImGui::Checkbox("Use Compression", &sEditCompressionEnable);
 			if( ImGui::IsItemHovered() ){
@@ -330,6 +399,16 @@ void Popup_ServerConfig()
 									"Greatly reduce bandwidth for a small CPU overhead on the client.\n"
 									"Note: This setting can be overridden on client side.");
 			}
+
+		#if NETIMGUI_SERVER_CLIPBOARD_ENABLED
+			// --- Clipboard ---
+			ImGui::Checkbox("Share Clipboard", &sEditClipboardShare);
+			if( ImGui::IsItemHovered() ){
+				ImGui::SetTooltip(	"Copy/paste between this computer and the client in use.\n"
+									"A client receives the clipboard content when you select, click or type in its window.\n"
+									"Note: Content marked as private (by password managers) is never sent.");
+			}
+		#endif
 
 			// --- Save/Cancel ---
 			ImGui::NewLine();
@@ -344,7 +423,9 @@ void Popup_ServerConfig()
 				NetImguiServer::Config::Server::sRefreshFPSActive	= sEditRefreshFPSActive;
 				NetImguiServer::Config::Server::sRefreshFPSInactive	= sEditRefreshFPSInactive;
 				NetImguiServer::Config::Server::sCompressionEnable	= sEditCompressionEnable;
+				NetImguiServer::Config::Server::sClipboardShare		= sEditClipboardShare;
 				NetImguiServer::Config::Server::sFontSize			= (float)sEditServerFontSize;
+				NetImguiServer::Config::Server::sFileReceiveFolder	= sEditFileReceiveFolder[0] ? sEditFileReceiveFolder : NetImguiServer::Config::Server::kFileReceiveFolderDefault;
 				NetImguiServer::Config::Client::SaveAll();
 				gPopup_ServerConfig_Show = false;
 			}
@@ -620,6 +701,121 @@ void DrawImguiContent_Log()
 }
 
 //=================================================================================================
+// Share the clipboard between the Server and the client in use.
+//	- To client:	Sent when the user selects, clicks or types in the client, if modified since the last
+//					time. Never sent just because a client is connected, or selected without the user
+//					asking for it, since the clipboard can contain passwords and other private content
+//	- From client:	Only accepted while the client is visible, soon after the user clicked or typed in it.
+//					Refused when something else was copied after that, to never replace what the user
+//					is about to paste
+// When refused, a client still gets back its own text, to be able to copy/paste inside of itself
+//=================================================================================================
+struct SharedClipboard
+{
+	std::string								mText;						// Empty when private
+	bool									mbPrivate		= false;
+	bool									mbFromClient	= false;
+	uint64_t								mID				= 1;		// Incremented on each change of content
+	std::chrono::steady_clock::time_point	mTime;						// When the user asked for this content
+};
+static SharedClipboard						gClipboard;
+static std::chrono::steady_clock::time_point gClipboard_LastActionTime;		// When the user last pressed or released anything
+static int									gClipboard_IgnoreSelect	= 0;	// Number of frames where the selection can change without the user asking for it
+
+// If allowed by the build settings and the user
+static bool Clipboard_IsShared()
+{
+#if NETIMGUI_SERVER_CLIPBOARD_ENABLED
+	return Config::Server::sClipboardShare;
+#else
+	return false;
+#endif
+}
+
+// Fetch the content of the Server clipboard, returns true when modified
+static bool Clipboard_Refresh()
+{
+	const bool bPrivate	= NetImguiServer::App::HAL_IsClipboardPrivate();
+	const char* text	= bPrivate ? nullptr : ImGui::GetClipboardText();
+	text				= text ? text : "";
+	if( bPrivate == gClipboard.mbPrivate && gClipboard.mText == text ){
+		return false;
+	}
+	gClipboard.mText		= text;
+	gClipboard.mbPrivate	= bPrivate;
+	gClipboard.mbFromClient	= false;
+	gClipboard.mTime		= std::chrono::steady_clock::now();
+	gClipboard.mID++;
+	return true;
+}
+
+// Process every change of content, before sending it to any client
+void Clipboard_Update()
+{
+	// Not even read when not shared. A change is then still detected once shared again
+	if( Clipboard_IsShared() && NetImguiServer::App::HAL_GetClipboardUpdated() ){
+		Clipboard_Refresh();
+	}
+
+	// Includes the mouse buttons and gamepad. Selection can change on release (with Ctrl+Tab)
+	for(int key(ImGuiKey_NamedKey_BEGIN); key < ImGuiKey_NamedKey_END; ++key)
+	{
+		if( ImGui::IsKeyDown(static_cast<ImGuiKey>(key)) || ImGui::IsKeyReleased(static_cast<ImGuiKey>(key)) ){
+			gClipboard_LastActionTime = std::chrono::steady_clock::now();
+			break;
+		}
+	}
+	gClipboard_IgnoreSelect -= gClipboard_IgnoreSelect > 0 ? 1 : 0;
+
+	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
+	{
+		RemoteClient::Client& client					= RemoteClient::Client::Get(i);
+		NetImgui::Internal::CmdClipboard* pClipboardIn	= client.mbIsConnected ? client.mPendingClipboardIn.Release() : nullptr;
+		if( pClipboardIn )
+		{
+			if( Clipboard_IsShared() && client.IsInUse() && client.mLastUserInputTime >= gClipboard.mTime )
+			{
+				ImGui::SetClipboardText(pClipboardIn->mContentUTF8.Get());
+				Clipboard_Refresh();
+				gClipboard.mbFromClient	= true;
+				gClipboard.mTime		= client.mLastUserInputTime;
+				client.mClipboardID		= gClipboard.mID;
+			}
+			else if( Clipboard_IsShared() )
+			{
+				Log(eLogType::Info, "Ignored a clipboard change from client '%s:%i', it wasn't in use", client.mConnectHost, client.mConnectPort);
+				client.mClipboardID		= 0; // Gets the Server content back once used
+			}
+			client.mPendingClipboardOut.Assign(pClipboardIn);
+		}
+	}
+}
+
+// Send the content to the client of the current window, when the user is interacting with it.
+// Note: Must be called before 'CaptureImguiInput', for a client to have the content before being asked to paste it
+void Clipboard_Send(RemoteClient::Client& client)
+{
+	const auto timeNow		= std::chrono::steady_clock::now();
+	const bool bUserInput	= client.IsUserInput();
+	const bool bFocused		= client.mbIsVisible && ImGui::IsWindowFocused();
+	const bool bSelected	= bFocused && !client.mbIsActive && gClipboard_IgnoreSelect == 0 && timeNow - gClipboard_LastActionTime < std::chrono::milliseconds(500);
+	client.mLastUserInputTime	= bUserInput ? timeNow : client.mLastUserInputTime;
+	client.mLastSelectTime		= bSelected ? timeNow : client.mLastSelectTime;
+
+	// Text copied in another visible client (side by side), received after the user already moved on to this one
+	const bool bFollow		= bFocused && gClipboard.mbFromClient && timeNow - std::max(client.mLastUserInputTime, client.mLastSelectTime) < std::chrono::seconds(10);
+	if( Clipboard_IsShared() && (bUserInput || bSelected || bFollow) && client.mClipboardID != gClipboard.mID )
+	{
+		if( gClipboard.mbPrivate ){
+			Log(eLogType::Info, "Clipboard isn't shared with client '%s:%i', its content is marked as private", client.mConnectHost, client.mConnectPort);
+		}
+		NetImgui::Internal::CmdClipboard* pClipboardOut = NetImgui::Internal::CmdClipboard::Create(gClipboard.mText.c_str());
+		client.mPendingClipboardOut.Assign(pClipboardOut);
+		client.mClipboardID = gClipboard.mID;
+	}
+}
+
+//=================================================================================================
 // Display the dockable window of each connected client we can interact with
 //=================================================================================================
 void DrawImguiContent_Clients()
@@ -631,7 +827,6 @@ void DrawImguiContent_Clients()
 	//---------------------------------------------------------------------------------------------
 	// Display each connected client window
 	//---------------------------------------------------------------------------------------------
-	bool hasConnection(false), hasClipboardSet(false);
 	bool hasNewWindow(false), hasFocusRequest(false);
 	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
 	{
@@ -647,8 +842,10 @@ void DrawImguiContent_Clients()
 			RemoteClient::Client& client	= RemoteClient::Client::Get(i);
 			client.mbTabRestore				= client.mbIsConnected && (hasFocusRequest ? !client.mbWindowShown && client.mbFocusOnConnect : client.mbWindowShown && client.mbIsVisible);
 		}
-		gTabSelect_FrameCount = 4;
+		gTabSelect_FrameCount	= 4;
+		gClipboard_IgnoreSelect	= 8;	// Longer, for the restored selection to be applied
 	}
+	Clipboard_Update();
 
 	for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
 	{
@@ -666,7 +863,6 @@ void DrawImguiContent_Clients()
 			ImGui::SetNextWindowBgAlpha(1.0);
 			ImGui::SetNextWindowDockID(gMainDockID, ImGuiCond_Once);
 			bool bOpened		= true;
-			hasConnection		= true;
 			client.mbIsVisible	= ImGui::Begin(client.mWindowID, &bOpened, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.f, 8.f));
 			ClientInfoTooltip(client);
@@ -676,6 +872,7 @@ void DrawImguiContent_Clients()
 			ImVec2 areaSize		= ImGui::GetContentRegionAvail();
 			client.mAreaSizeX	= static_cast<uint16_t>(std::max<float>(8.f,areaSize.x)); // Prevents issue with render target of size 0
 			client.mAreaSizeY	= static_cast<uint16_t>(std::max<float>(8.f,areaSize.y));
+			Clipboard_Send(client);
 			client.CaptureImguiInput();
 
 			if( client.mbIsVisible )
@@ -704,14 +901,6 @@ void DrawImguiContent_Clients()
 				gPopup_ConfirmDisconnect_ClientIdx = i;
 			}
 			ImGui::PopID();
-
-			// Clipboard Received from Client
-			NetImgui::Internal::CmdClipboard* pClientIncomingClipboard = client.mPendingClipboardIn.Release();
-			if (pClientIncomingClipboard){
-				ImGui::SetClipboardText(pClientIncomingClipboard->mContentUTF8.Get());
-				netImguiDeleteSafe(pClientIncomingClipboard);
-				hasClipboardSet = true;
-			}
 		}
 	}
 
@@ -723,43 +912,6 @@ void DrawImguiContent_Clients()
 			RemoteClient::Client& client = RemoteClient::Client::Get(i);
 			if( client.mbIsConnected && client.mbTabRestore && !client.mbIsVisible ){
 				ImGui::SetWindowFocus(client.mWindowID);
-			}
-		}
-	}
-
-	//---------------------------------------------------------------------------------------------
-	// Retrieve Server Clipboard content and Update Clients Clipboard
-	//---------------------------------------------------------------------------------------------
-	if( hasConnection )
-	{
-		// Fetch OS clipboard (when supported by Dear ImGui backend)
-		static ImVector<char> sSavedServerClipboard;
-		if (sSavedServerClipboard.empty()) {
-			sSavedServerClipboard.push_back(static_cast<char>(0));
-		}
-		bool clipboardContentUpdated(false);
-		if( NetImguiServer::App::HAL_GetClipboardUpdated() || hasClipboardSet )
-		{
-			const char* serverClipboard = ImGui::GetClipboardText();
-			serverClipboard				= serverClipboard ? serverClipboard : "";
-			clipboardContentUpdated		= strncmp(&sSavedServerClipboard[0], serverClipboard, sSavedServerClipboard.size()) != 0;
-			if (clipboardContentUpdated)
-			{
-				sSavedServerClipboard.resize(0);
-				while( *serverClipboard != 0 ){
-					sSavedServerClipboard.push_back(*serverClipboard++);
-				}
-				sSavedServerClipboard.push_back(0);
-			}
-		}
-		// Forward Server Clipboard content to Clients
-		for(uint32_t i(0); i<RemoteClient::Client::GetCountMax(); ++i)
-		{
-			RemoteClient::Client& client = RemoteClient::Client::Get(i);
-			const bool bFirstTimeDisplay = client.mpHAL_AreaRT == nullptr;
-			if( client.mbIsConnected && (clipboardContentUpdated || bFirstTimeDisplay) ){
-				NetImgui::Internal::CmdClipboard* pClipboard = NetImgui::Internal::CmdClipboard::Create(&sSavedServerClipboard[0]);
-				client.mPendingClipboardOut.Assign(pClipboard);
 			}
 		}
 	}
@@ -1092,6 +1244,9 @@ ImVec4 DrawImguiContent()
 	Popup_ClientConfigDelete();
 	Popup_ConfirmDisconnect();
 	Popup_AboutNetImgui();
+#if NETIMGUI_SERVER_APPROVAL_ENABLED
+	Popup_ConfirmConnection();
+#endif
 
 	DrawImguiContent_MainMenu();
 	DrawImguiContent_SetupDocking();

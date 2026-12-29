@@ -17,7 +17,7 @@ void CommandEndPendingCom(PendingCom& pendingCom)
 //=================================================================================================
 //
 //=================================================================================================
-void CommandReceive(SocketInfo* pSocket, PendingCom& pendingRcv, CmdHeader& cmdHeader)
+void CommandReceive(SocketInfo* pSocket, PendingCom& pendingRcv, CmdHeader& cmdHeader, uint64_t fileSizeMax)
 {
 	// Ready to receive new command, starts the process by reading Header
 	if( pendingRcv.IsIdle() )
@@ -33,7 +33,7 @@ void CommandReceive(SocketInfo* pSocket, PendingCom& pendingRcv, CmdHeader& cmdH
 
 		// Header received, refuse sizes that make no sense before using them
 		const bool bHeaderDone = pendingRcv.pCommand == &cmdHeader && pendingRcv.SizeCurrent >= sizeof(CmdHeader);
-		if( bHeaderDone && !IsCmdSizeValid(cmdHeader) )
+		if( bHeaderDone && !IsCmdSizeValid(cmdHeader, fileSizeMax) )
 		{
 			pendingRcv.bError		= true;
 		}

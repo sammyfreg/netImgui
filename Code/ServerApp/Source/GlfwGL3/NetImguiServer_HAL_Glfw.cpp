@@ -68,6 +68,26 @@ bool HAL_GetSocketInfo(NetImgui::Internal::Network::SocketInfo* pClientSocket, c
 }
 
 //=================================================================================================
+// HAL GET SOCKET ADDRESS
+// Numeric address of a client. Each connection has to be accepted by the user when it's unknown
+//=================================================================================================
+bool HAL_GetSocketAddress(NetImgui::Internal::Network::SocketInfo* , std::string& , bool& outIsThisComputer)
+{
+	outIsThisComputer = false;
+	return false;
+}
+
+//=================================================================================================
+// HAL IS LOCAL NETWORK
+// Return true when the other side of a connection is on this computer, or its local network
+// No way of knowing it
+//=================================================================================================
+bool HAL_IsLocalNetwork(NetImgui::Internal::Network::SocketInfo* )
+{
+	return false;
+}
+
+//=================================================================================================
 // HAL GET USER SETTING FOLDER
 // Request the directory where to the 'shared config' clients should be saved
 // Return 'nullptr' to disable this feature
@@ -84,6 +104,15 @@ const char* HAL_GetUserSettingFolder()
 const char* HAL_GetServerName()
 {
 	return "Server";
+}
+
+//=================================================================================================
+// HAL IS CLIPBOARD PRIVATE
+// No way of knowing it
+//=================================================================================================
+bool HAL_IsClipboardPrivate()
+{
+	return false;
 }
 
 //=================================================================================================

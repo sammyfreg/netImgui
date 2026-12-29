@@ -37,6 +37,8 @@
 //	- Client that already has a server can be taken over, unless that server blocks it. Never done
 //	  automatically: configuration status becomes 'Available', and user must press its 'Takeover'
 //	  button (ConnectForce). Only the client that was reported is then taken over
+//	- Client that reached the Server from another computer also needs to be accepted by the user, once
+//	  per address (ClientApprovalLoop). Until then, it stays connected but nothing is exchanged with it
 //	- When accepted, 'Communications_ClientExchangeLoop' exchanges commands until disconnection
 //=================================================================================================
 #include "Private/NetImgui_WarningDisableStd.h"
@@ -236,13 +238,32 @@ void Communications_Incoming_CmdClientName(RemoteClient::Client& Client)
 }
 
 //=================================================================================================
+// (IN) COMMAND SEND FILE
+//=================================================================================================
+void Communications_Incoming_CmdSendFile(RemoteClient::Client& Client)
+{
+#if SERVER_SENDFILE_ENABLED
+	auto pCmdSendFile				= reinterpret_cast<NetImgui::Internal::CmdSendFile*>(Client.mPendingRcv.pCommand);
+	if( !pCmdSendFile->ToPointersChecked() ){
+		Client.mpInvalidData		= "file";
+		Client.mPendingRcv.bError	= true;
+		return;
+	}
+	Client.mPendingRcv.bAutoFree	= false; // Taking ownership of the data
+	Client.ReceiveFile(pCmdSendFile);
+#else
+	IM_UNUSED(Client);						// Ignored. Clients know that this Server doesn't accept files
+#endif
+}
+
+//=================================================================================================
 // Receive every commands sent by remote client and process them
 //=================================================================================================
 void Communications_Incoming(RemoteClient::Client& Client)
 {
 	if( ::Network::DataReceivePending(Client.mpSocket) )
 	{
-		NetImgui::Internal::Network::CommandReceive(Client.mpSocket, Client.mPendingRcv, Client.mCmdHeaderRcv);
+		NetImgui::Internal::Network::CommandReceive(Client.mpSocket, Client.mPendingRcv, Client.mCmdHeaderRcv, Client.mFileSizeMaxMB*kMegabyte);
 
 		// Command fully received from Client, process it
 		if( Client.mPendingRcv.IsDone() )
@@ -258,6 +279,7 @@ void Communications_Incoming(RemoteClient::Client& Client)
 					case NetImgui::Internal::CmdHeader::eCommands::DrawFrame:	Communications_Incoming_CmdDrawFrame(Client);	break;
 					case NetImgui::Internal::CmdHeader::eCommands::Clipboard:	Communications_Incoming_CmdClipboard(Client);	break;
 					case NetImgui::Internal::CmdHeader::eCommands::ClientName:	Communications_Incoming_CmdClientName(Client);	break;
+					case NetImgui::Internal::CmdHeader::eCommands::SendFile:	Communications_Incoming_CmdSendFile(Client);	break;
 					// Commands not received in main loop, by Server
 					case NetImgui::Internal::CmdHeader::eCommands::Version:
 					case NetImgui::Internal::CmdHeader::eCommands::Input:
@@ -269,7 +291,7 @@ void Communications_Incoming(RemoteClient::Client& Client)
 			if( Client.mPendingRcv.IsError() )
 			{
 				const bool bHeaderDone = Client.mPendingRcv.pCommand == &Client.mCmdHeaderRcv && Client.mPendingRcv.SizeCurrent >= sizeof(CmdHeader);
-				if( bHeaderDone && !IsCmdSizeValid(Client.mCmdHeaderRcv) ){
+				if( bHeaderDone && !IsCmdSizeValid(Client.mCmdHeaderRcv, Client.mFileSizeMaxMB*kMegabyte) ){
 					Client.mpInvalidData = "command size";
 				}
 				Client.mbConnectionLost		= Client.mpInvalidData == nullptr;
@@ -313,18 +335,20 @@ void Communications_Outgoing(RemoteClient::Client& Client)
 
 	if( Client.mPendingSend.IsIdle() )
 	{
+		// The input could be a 'paste' of the clipboard, that must then be received first. The main thread
+		// adds the clipboard before the input, so taking the input first makes sure to see its clipboard
+		if( !Client.mpInputNext ){
+			Client.mpInputNext							= Client.TakePendingInput();
+		}
 		NetImgui::Internal::CmdClipboard* pClipboardCmd = Client.TakePendingClipboard();
 		if( pClipboardCmd ){
 			pClipboardCmd->ToOffsets();
 			Client.mPendingSend.pCommand				= pClipboardCmd;
-			Client.mPendingSend.bAutoFree				= true;
 		}
-	}
-
-	if( Client.mPendingSend.IsIdle() )
-	{
-		NetImgui::Internal::CmdInput* pInputCmd			= Client.TakePendingInput();
-		Client.mPendingSend.pCommand					= pInputCmd;
+		else{
+			Client.mPendingSend.pCommand				= Client.mpInputNext;
+			Client.mpInputNext							= nullptr;
+		}
 		Client.mPendingSend.bAutoFree					= true;
 	}
 }
@@ -372,6 +396,9 @@ void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 	}
 	ConfigConnectionRemove(*pClient);
 	NetImgui::Internal::Network::Disconnect(pClient->mpSocket);
+	NetImgui::Internal::Network::CommandEndPendingCom(pClient->mPendingRcv); // Free commands that were in the middle of a transfer
+	NetImgui::Internal::Network::CommandEndPendingCom(pClient->mPendingSend);
+	NetImgui::Internal::netImguiDeleteSafe(pClient->mpInputNext);
 	if( pClient->mpInvalidData ){
 		UI::Log(UI::eLogType::Error, "Disconnected from client '%s:%i' (%s): Received an invalid %s", pClient->mConnectHost, pClient->mConnectPort, clientName.c_str(), pClient->mpInvalidData);
 	}
@@ -386,10 +413,144 @@ void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 }
 
 //=================================================================================================
+// Log a new client, before exchanging with it
+//=================================================================================================
+static void LogConnected(const RemoteClient::Client& client, const char* origin)
+{
+	UI::Log(UI::eLogType::Info, "Connected to client '%s:%i' (%s): %s, using Dear ImGui %s and NetImgui %s", client.mConnectHost, client.mConnectPort,
+		client.mInfoName, origin, client.mInfoImguiVerName, client.mInfoNetImguiVerName);
+#if SERVER_SENDFILE_ENABLED
+	if( client.mFileSizeMaxMB == 0 ){
+		UI::Log(UI::eLogType::Info, "Files of client '%s:%i' won't be accepted, it isn't on the local network", client.mConnectHost, client.mConnectPort);
+	}
+#endif
+}
+
+#if NETIMGUI_SERVER_APPROVAL_ENABLED
+//=================================================================================================
+// Answers of the user about unknown clients, per numeric address
+//=================================================================================================
+struct Approval
+{
+	enum class eState : uint8_t { Waiting, Allowed, Refused };
+	ApprovalRequest	mRequest;
+	eState			mState			= eState::Waiting;
+	uint32_t		mWaitingCount	= 0;	// Connections waiting for the answer
+};
+static std::vector<Approval>	gApprovals;	// Oldest first
+static std::mutex				gApprovalsLock;
+
+// Note: 'gApprovalsLock' should have already locked before calling this
+static Approval* ApprovalFind(const std::string& address)
+{
+	for(Approval& approval : gApprovals){
+		if( approval.mRequest.mAddress == address ){
+			return &approval;
+		}
+	}
+	return nullptr;
+}
+
+bool GetApprovalRequest(ApprovalRequest& outRequest)
+{
+	std::lock_guard<std::mutex> guard(gApprovalsLock);
+	for(const Approval& approval : gApprovals){
+		if( approval.mState == Approval::eState::Waiting ){
+			outRequest = approval.mRequest;
+			return true;
+		}
+	}
+	return false;
+}
+
+void SetApproval(const std::string& address, bool bAllowed)
+{
+	std::lock_guard<std::mutex> guard(gApprovalsLock);
+	Approval* pApproval = ApprovalFind(address);
+	if( pApproval )
+	{
+		pApproval->mState = bAllowed ? Approval::eState::Allowed : Approval::eState::Refused;
+		UI::Log(UI::eLogType::Info, "Clients of address '%s' %s by the server user, until the server is closed", address.c_str(), bAllowed ? "allowed" : "refused");
+	}
+}
+
+//=================================================================================================
+// Add a connection to the ones waiting for an answer. Returns false when there are already too many,
+// leaving room for other clients
+//=================================================================================================
+static bool ApprovalWaitBegin(const std::string& address, const RemoteClient::Client& client)
+{
+	constexpr uint32_t kWaitingMax = 4;
+	std::lock_guard<std::mutex> guard(gApprovalsLock);
+	uint32_t waitingCount(0);
+	for(const Approval& approval : gApprovals){
+		waitingCount += approval.mWaitingCount;
+	}
+	if( waitingCount >= kWaitingMax ){
+		return false;
+	}
+
+	Approval* pApproval = ApprovalFind(address);
+	if( !pApproval )
+	{
+		gApprovals.emplace_back();
+		pApproval						= &gApprovals.back();
+		pApproval->mRequest.mAddress	= address;
+		pApproval->mRequest.mHostName	= client.mConnectHost;
+		pApproval->mRequest.mClientName	= client.mInfoName;
+	}
+	pApproval->mWaitingCount++;
+	return true;
+}
+
+//=================================================================================================
+// Wait for the answer of the user, before starting to communicate with an unknown client.
+// Note: Nothing sent by the client is looked at while waiting, not even to detect that it's gone
+//=================================================================================================
+void Communications_ClientApprovalLoop(RemoteClient::Client* pClient, const std::string address)
+{
+	const auto timeoutTime		= std::chrono::steady_clock::now() + std::chrono::minutes(2);
+	Approval::eState state		= Approval::eState::Waiting;
+	while( !gbShutdown && state == Approval::eState::Waiting && std::chrono::steady_clock::now() < timeoutTime )
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds(16));
+		std::lock_guard<std::mutex> guard(gApprovalsLock);
+		state = ApprovalFind(address)->mState;
+	}
+
+	{
+		std::lock_guard<std::mutex> guard(gApprovalsLock);
+		Approval* pApproval		= ApprovalFind(address);
+		state					= pApproval->mState;
+		pApproval->mWaitingCount--;
+		if( state == Approval::eState::Waiting && pApproval->mWaitingCount == 0 ){
+			gApprovals.erase(gApprovals.begin() + (pApproval - gApprovals.data())); // Ask again next time
+		}
+	}
+
+	if( state == Approval::eState::Allowed && !gbShutdown )
+	{
+		pClient->mConnectedTime	= std::chrono::steady_clock::now();
+		LogConnected(*pClient, "Allowed by the server user");
+		Communications_ClientExchangeLoop(pClient);
+	}
+	else
+	{
+		if( state == Approval::eState::Waiting && !gbShutdown ){
+			UI::Log(UI::eLogType::Error, "Refused client '%s:%i' (%s): No answer from the server user", pClient->mConnectHost, pClient->mConnectPort, address.c_str());
+		}
+		NetImgui::Internal::Network::Disconnect(pClient->mpSocket);
+		pClient->mbIsFree = true; // Never displayed, no resource to release
+	}
+	gActiveClientThreadCount--;
+}
+#endif // NETIMGUI_SERVER_APPROVAL_ENABLED
+
+//=================================================================================================
 // Establish connection with Remote Client
 // Makes sure that Server/Client are compatible. When they are not, 'zErrorMsg' receives the reason
 //=================================================================================================
-bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pClient, bool ConnectForce, char (&zErrorMsg)[128])
+bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pClient, bool ConnectForce, bool bIsUnknown, char (&zErrorMsg)[128])
 {
 	NetImgui::Internal::StringCopy(zErrorMsg, "Connection lost before the client answered");
 	NetImgui::Internal::CmdVersion cmdVersionSend, cmdVersionRcv;
@@ -398,10 +559,16 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 	//---------------------------------------------------------------------------------------------
 	// Handshake confirming connection validity
 	//---------------------------------------------------------------------------------------------
-	NetImgui::Internal::StringCopy(cmdVersionSend.mClientName, NetImguiServer::App::HAL_GetServerName());
+	NetImgui::Internal::StringCopy(cmdVersionSend.mClientName, bIsUnknown ? "NetImgui Server" : NetImguiServer::App::HAL_GetServerName()); // Don't tell the user name to anyone
 	const bool ConnectExclusive	= NetImguiServer::Config::Client::GetProperty_BlockTakeover(pClient->mClientConfigID);
 	cmdVersionSend.mFlags		|= ConnectExclusive ? static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::ConnectExclusive) : 0;
 	cmdVersionSend.mFlags		|= ConnectForce ? static_cast<uint8_t>(NetImgui::Internal::CmdVersion::eFlags::ConnectForce) : 0;
+#if SERVER_SENDFILE_ENABLED
+	static_assert(NETIMGUI_SENDFILE_SIZE_MAX_MB > 0 && NETIMGUI_SENDFILE_SIZE_MAX_MB <= kFileSizeLimitMB, "Invalid maximum file size. To not accept files, use 'NETIMGUI_SENDFILE_ENABLED' instead");
+	const bool bAcceptFiles		= !NETIMGUI_SENDFILE_LOCAL_ONLY || NetImguiServer::App::HAL_IsLocalNetwork(pClientSocket);
+	pClient->mFileSizeMaxMB		= bAcceptFiles ? NETIMGUI_SENDFILE_SIZE_MAX_MB : 0;
+#endif
+	cmdVersionSend.mFileSizeMaxMB	= static_cast<uint16_t>(pClient->mFileSizeMaxMB);
 	PendingSend.pCommand		= &cmdVersionSend;
 	while( !gbShutdown && !PendingSend.IsDone() ){
 		::Network::DataSend(pClientSocket, PendingSend);
@@ -540,8 +707,46 @@ static bool PortErrorUpdate(const char* hostName, uint32_t port, const char* mes
 bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pNewClient, const NetImguiServer::Config::Client* pConfig, bool ConnectForce, bool bUserRequest)
 {
 	char zErrorMsg[128] = {};
+	bool bIsUnknown(false);
+#if NETIMGUI_SERVER_APPROVAL_ENABLED
+	std::string address;
+	if( !pConfig )
+	{
+		bool bIsThisComputer(false);
+		if( !NetImguiServer::App::HAL_GetSocketAddress(pClientSocket, address, bIsThisComputer) )
+		{
+			static std::atomic_uint32_t sUnknownCount(0); // Can't be recognized next time, always ask
+			address = "Unknown #" + std::to_string(++sUnknownCount);
+		}
+		std::lock_guard<std::mutex> guard(gApprovalsLock);
+		const Approval* pApproval	= ApprovalFind(address);
+		bIsUnknown					= !bIsThisComputer && !(pApproval && pApproval->mState == Approval::eState::Allowed);
+		if( bIsUnknown && pApproval && pApproval->mState == Approval::eState::Refused )
+		{
+			UI::Log(UI::eLogType::Error, "Refused a client of address '%s', as previously asked by the server user", address.c_str());
+			NetImgui::Internal::Network::Disconnect(pClientSocket);
+			pNewClient->mbIsFree = true;
+			return false;
+		}
+	}
+#endif
 	SetConfigStatus(pNewClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Connecting);
-	const bool bSuccess = !gbShutdown && Communications_InitializeClient(pClientSocket, pNewClient, ConnectForce, zErrorMsg);
+	bool bSuccess = !gbShutdown && Communications_InitializeClient(pClientSocket, pNewClient, ConnectForce, bIsUnknown, zErrorMsg);
+#if NETIMGUI_SERVER_APPROVAL_ENABLED
+	if( bSuccess && bIsUnknown )
+	{
+		if( !gbShutdown && ApprovalWaitBegin(address, *pNewClient) )
+		{
+			UI::Log(UI::eLogType::Info, "Client '%s:%i' (%s) is waiting for the approval of the server user", pNewClient->mConnectHost, pNewClient->mConnectPort, address.c_str());
+			pNewClient->mpSocket = pClientSocket;
+			gActiveClientThreadCount++; // Before starting the thread, so shutdown always waits on it
+			std::thread(Communications_ClientApprovalLoop, pNewClient, address).detach();
+			return true;
+		}
+		NetImgui::Internal::StringCopy(zErrorMsg, "Too many clients are already waiting for an approval");
+		bSuccess = false;
+	}
+#endif
 
 	if (bSuccess && !gbShutdown){
 		pNewClient->mpSocket = pClientSocket;
@@ -556,8 +761,7 @@ bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 		else{
 			NetImgui::Internal::StringCopy(zOrigin, "Requested by the client");
 		}
-		UI::Log(UI::eLogType::Info, "Connected to client '%s:%i' (%s): %s, using Dear ImGui %s and NetImgui %s", pNewClient->mConnectHost, pNewClient->mConnectPort,
-			pNewClient->mInfoName, zOrigin, pNewClient->mInfoImguiVerName, pNewClient->mInfoNetImguiVerName);
+		LogConnected(*pNewClient, zOrigin);
 		std::thread(Communications_ClientExchangeLoop, pNewClient).detach();
 		return true;
 	}
@@ -984,6 +1188,9 @@ bool Startup()
 	gConfigConnections.clear();
 	gPortDelays.clear();
 	gPortErrors.clear();
+#if NETIMGUI_SERVER_APPROVAL_ENABLED
+	gApprovals.clear();
+#endif
 	gActiveClientThreadCount	= 0;
 	std::thread(NetworkConnectRequest_Receive).detach();
 	std::thread(NetworkConnectRequest_Send).detach();

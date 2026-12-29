@@ -9,7 +9,7 @@ namespace NetImgui { namespace Internal
 //Note: If updating any of these commands data structure, increase 'CmdVersion::eVersion'
 struct alignas(8) CmdHeader
 {
-	enum class eCommands : uint8_t { Version, Texture, Input, DrawFrame, Background, Clipboard, ClientName, Count };
+	enum class eCommands : uint8_t { Version, Texture, Input, DrawFrame, Background, Clipboard, ClientName, SendFile, Count };
 				CmdHeader() = default;
 				CmdHeader(eCommands CmdType, uint16_t Size) : mSize(Size), mType(CmdType){}
 	uint32_t	mSize		= sizeof(CmdHeader);
@@ -45,6 +45,7 @@ struct alignas(8) CmdVersion : public CmdHeader
 		AlignUpdate			= 21,	// Slight 32bit compile alignement fixes
 		ClientRename		= 22,	// Client can change its name while connected, and Server sends its user and host name in 'CmdVersion'
 		IPv6				= 23,	// Client and Server both listen on IPv4 and IPv6
+		SendFile			= 24,	// Client can ask the Server to save a file
 		// Insert new version here
 
 		//--------------------------------
@@ -73,7 +74,7 @@ struct alignas(8) CmdVersion : public CmdHeader
 	uint32_t	mRGBA32_A_Mask			= IM_COL32_A_MASK;
 	uint8_t		mWCharSize				= static_cast<uint8_t>(sizeof(ImWchar));
 	uint8_t		mFlags					= 0;
-	uint8_t		PADDING[2]				= {};
+	uint16_t	mFileSizeMaxMB			= 0;	// Server telling Client the biggest file it can send with 'SendFile', in megabytes (0 when not accepted)
 };
 
 struct alignas(8) CmdInput : public CmdHeader
@@ -283,6 +284,18 @@ struct alignas(8) CmdClientName : public CmdHeader
 	char							mClientName[64]		= {};
 };
 
+struct alignas(8) CmdSendFile : public CmdHeader
+{
+	CmdSendFile() : CmdHeader(CmdHeader::eCommands::SendFile, sizeof(CmdSendFile)){}
+	uint64_t						mFileSize			= 0;
+	char							mFilename[256]		= {};	// Default filename suggested to the Server user (UTF8)
+	char							mFolder[256]		= {};	// Default folder suggested to the Server user, relative to its receive folder (UTF8)
+	OffsetPointer<uint8_t>			mpFileData;
+	inline bool						ToPointersChecked();		// Used on received data (see 'ToPointerChecked')
+	inline void						ToOffsets();
+	inline static CmdSendFile*		Create(const char* filename, const char* folder, const void* pData, size_t dataSize); // Returns null when a parameter is invalid
+};
+
 //=================================================================================================
 // Keeping track of partial incoming/outgoing transmissions
 //=================================================================================================
@@ -312,8 +325,19 @@ constexpr uint32_t kCmdSizeMax_Clipboard	= 256*1024*1024;
 constexpr uint32_t kCmdSizeMax_DrawFrame	= 256*1024*1024;
 constexpr uint32_t kTexturePixelMax			= 16384*16384;						// Largest texture supported by most graphics APIs
 constexpr uint32_t kCmdSizeMax_Texture		= kTexturePixelMax*4 + sizeof(CmdTexture);
+constexpr uint64_t kMegabyte				= 1024*1024;
+constexpr uint32_t kFileSizeLimitMB			= 4095;								// Biggest value the Server can ask for, because the command size is limited to 32 bits
+static_assert(kFileSizeLimitMB*kMegabyte + sizeof(CmdSendFile) <= 0xFFFFFFFFu, "Biggest file doesn't fit in a command");
 
-inline bool IsCmdSizeValid(const CmdHeader& header);
+// Biggest command needed to send a file of this size
+constexpr uint64_t GetCmdSize_SendFile(uint64_t fileSize){ return (fileSize + ComDataSize - 1) / ComDataSize * ComDataSize + sizeof(CmdSendFile); }
+
+// 'fileSizeMax' is the biggest file accepted by the receiver, in bytes (0 when not accepted)
+inline bool IsCmdSizeValid(const CmdHeader& header, uint64_t fileSizeMax);
+
+// Types of file that are never sent by a Client or accepted by a Server, because they can run something.
+// Looks at the filename extension, and for a Windows program in the content (can be null to skip it)
+inline bool IsFileBlocked(const char* filename, const uint8_t* pData, uint64_t dataSize);
 
 }} // namespace NetImgui::Internal
 

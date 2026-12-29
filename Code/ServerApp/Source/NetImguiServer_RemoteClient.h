@@ -2,6 +2,7 @@
 
 #include <vector>
 #include <chrono>
+#include <mutex>
 #include <unordered_map>
 #include <Private/NetImgui_CmdPackets.h>
 #include "NetImguiServer_App.h"
@@ -59,18 +60,22 @@ struct Client
 	void										Initialize();
 	void										Uninitialize();
 	void										Release();
-	void										SetName(const char* name);	// Update the displayed name, keeping the same window
+	void										SetName(const char* name);						//!< Update the displayed name, keeping the same window
 
-	uint32_t									ConvertColor(uint32_t color) const;			// From the client RGBA32 format to the server one
+	uint32_t									ConvertColor(uint32_t color) const;				//!< From the client RGBA32 format to the server one
 	void										ReceiveTexture(NetImgui::Internal::CmdTexture*);
 	void										ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame*);
 	void										ProcessCmdDrawFrame(NetImgui::Internal::CmdDrawFrame* pCmdDrawFrame);
-	NetImguiImDrawData*							GetImguiDrawData(ImTextureID EmtpyTextureID);	// Get current active Imgui draw data
+	NetImguiImDrawData*							GetImguiDrawData(ImTextureID EmtpyTextureID);	//!< Get current active Imgui draw data
 
 	void										CaptureImguiInput();
+	bool										IsUserInput()const;				//!< If the user just clicked or typed in the window of this client (must be the current window)
+	bool										IsInUse()const;					//!< If the user clicked or typed in the window of this client recently, and it's still visible
 	NetImgui::Internal::CmdInput*				TakePendingInput();
 	NetImgui::Internal::CmdClipboard*			TakePendingClipboard();
 	void										ProcessPendingTextureCmds();
+	void										ReceiveFile(NetImgui::Internal::CmdSendFile*);
+	bool										ProcessPendingFile();				//!< Ask the user where to save the oldest file received (return false when there's none)
 
 	static bool									Startup(uint32_t clientCountMax);
 	static void									Shutdown();
@@ -102,11 +107,19 @@ struct Client
 	ExchPtrClientName							mPendingClientNameIn;				//!< Client name received and waiting to update the displayed name
 	ExchPtrClipboard							mPendingClipboardIn;				//!< Clipboard received from Client and waiting to be processed on Server
 	ExchPtrInput								mPendingInputOut;					//!< Input command waiting to be sent out to client
+	uint64_t									mClipboardID			= 0;		//!< Last version of the Server clipboard that this client knows about
+	std::chrono::steady_clock::time_point		mLastUserInputTime;					//!< When the user last clicked or typed in this client
+	std::chrono::steady_clock::time_point		mLastSelectTime;					//!< When the user last selected the window of this client
+	NetImgui::Internal::CmdInput*				mpInputNext				= nullptr;	//!< Next input to send, waiting for the clipboard to be sent first (used by com thread)
 	ExchPtrClipboard							mPendingClipboardOut;				//!< Clipboard command waiting to be sent out to client
+	std::mutex									mPendingFilesLock;					//!< Lock protecting 'mPendingFiles'
+	std::vector<NetImgui::Internal::CmdSendFile*> mPendingFiles;					//!< Files received and waiting for the user to pick where to save them, oldest first
+	std::atomic_uint32_t						mFileCancelCount;					//!< Number of files in a row that the user refused to save
 	std::vector<ImWchar>						mPendingInputChars;					//!< Captured Imgui characters input waiting to be added to new InputCmd
 	NetImgui::Internal::CmdTexture*				mpPendingTextures[1024]	= {};		//!< Textures commands waiting to be processed in main update loop
 	std::atomic_uint64_t						mPendingTextureReadIndex;
 	std::atomic_uint64_t						mPendingTextureWriteIndex;
+	uint32_t									mFileSizeMaxMB			= 0;		//!< Biggest file this client can send, 0 when not accepted. Decided by the Server for each connection (used by com thread)
 	bool										mbIsVisible				= false;	//!< If currently shown
 	bool										mbIsActive				= false;	//!< Is the current active window (will receive input, only one is true at a time)
 	bool										mbIsReleased			= false;	//!< If released in com thread and main thread should delete resources

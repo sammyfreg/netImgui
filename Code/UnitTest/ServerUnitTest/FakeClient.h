@@ -156,6 +156,15 @@ public:
 		return bSuccess;
 	}
 
+	bool SendFile(const char* filename, const char* folder, const std::string& content)
+	{
+		Internal::CmdSendFile* pCmdSendFile = Internal::CmdSendFile::Create(filename, folder, content.data(), content.size());
+		pCmdSendFile->ToOffsets();
+		const bool bSuccess = Send(*pCmdSendFile);
+		Internal::netImguiDelete(pCmdSendFile);
+		return bSuccess;
+	}
+
 	bool SendBackground(const ImVec4& color, const ImVec4& tint, uint64_t textureID)
 	{
 		Internal::CmdBackground cmdBackground;
@@ -172,6 +181,8 @@ public:
 	uint32_t				mInputCountSkip			= 0;		// Number of inputs received that asked for an uncompressed frame
 	std::vector<uint16_t>	mInputText;							// Every characters received
 	std::string				mClipboard;							// Last clipboard content received
+	std::string				mClipboardAtPaste;					// Clipboard content when receiving the 'V' key
+	bool					mbClipboardAtPaste		= false;	// If the 'V' key was received (reset both before each use)
 	uint64_t				mFrameIndex				= 0;		// Index given to the next frame
 	void					(*mpFrameModify)(Internal::CmdDrawFrame&) = nullptr; // Corrupts the frames right before they are sent (still using offsets)
 
@@ -183,6 +194,10 @@ private:
 			mInput			= *static_cast<Internal::CmdInput*>(pCommand);
 			mInputCount		+= 1;
 			mInputCountSkip	+= mInput.mCompressionSkip ? 1 : 0;
+			if( !mbClipboardAtPaste && mInput.IsKeyDown(Internal::CmdInput::ImGuiKey_V) ){
+				mbClipboardAtPaste	= true;
+				mClipboardAtPaste	= mClipboard;
+			}
 			mInputText.insert(mInputText.end(), mInput.mKeyChars, mInput.mKeyChars + mInput.mKeyCharCount);
 		}
 		else if( pCommand->mType == Internal::CmdHeader::eCommands::Clipboard )

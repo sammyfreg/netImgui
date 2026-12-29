@@ -196,6 +196,31 @@ namespace NetImgui
 		}
     }
 	
+	[Sharpmake.Generate]
+    public class ProjectSample_SendFile : ProjectBase
+    {
+		// Compiles the NetImgui sources directly, since sending files is disabled
+		// by default and the NetImgui library used by other samples can't do it.
+		// NetImguiServer must also be compiled with this define, to accept files
+        public ProjectSample_SendFile()
+		: base(true)
+		{
+            Name			= "SampleSendFile";
+            SourceRootPath	= NetImguiTarget.GetPath(@"\Code\Sample\") + Name;
+			AdditionalSourceRootPaths.Add(NetImguiTarget.GetPath(@"\Code\Sample\Common"));
+			AddImguiBackendSources();
+        }
+
+		public override void ConfigureAll(Configuration conf, NetImguiTarget target)
+        {
+			base.ConfigureAll(conf, target);
+			AddDependencyImguiIndex16(conf, target);
+			conf.Defines.Add("NETIMGUI_SENDFILE_ENABLED=1");
+			conf.IncludePaths.Add(NetImguiTarget.GetPath(ProjectImgui.sDefaultPath));
+			conf.IncludePaths.Add(NetImguiTarget.GetPath(@"\Code\Client"));
+		}
+    }
+
 	//-------------------------------------------------------------------------
 	// This sample does not have a UI Window, only show a console and wait 
 	// for a connection to NetImguiServer. when connected, Display its
@@ -292,6 +317,7 @@ namespace NetImgui
 		{
 			base.ConfigureAll(conf, target);
 			AddDependencyImguiIndex16(conf, target);
+			conf.Defines.Add("NETIMGUI_SENDFILE_ENABLED=1");	// Disabled by default
 			conf.IncludePaths.Add(NetImguiTarget.GetPath(ProjectImgui.sDefaultPath));
 			conf.Options.Add(Options.Vc.Linker.SubSystem.Console);
 			conf.LibraryFiles.Add("ws2_32.lib");
@@ -330,6 +356,7 @@ namespace NetImgui
 			AddDependencyImguiServer(conf, target);
 			conf.Defines.Add("IS_NETIMGUISERVER=1");
 			conf.Defines.Add("ImTextureUserID=ImU64");
+			conf.Defines.Add("NETIMGUI_SENDFILE_ENABLED=1");	// Disabled by default
 			conf.IncludePaths.Add(NetImguiTarget.GetPath(@"\Code\ServerApp\Source"));
 			conf.IncludePaths.Add(NetImguiTarget.GetPath(ProjectImgui.sDefaultPath));
 			if ( target.Compiler == Compiler.Clang ){
@@ -388,6 +415,7 @@ namespace NetImgui
 			conf.AddProject<ProjectSample_Index32Bits>(target, false, SolutionFolder);
 			conf.AddProject<ProjectSample_Disabled>(target, false, SolutionFolder);
 			conf.AddProject<ProjectSample_SingleInclude>(target, false, SolutionFolder);
+			conf.AddProject<ProjectSample_SendFile>(target, false, SolutionFolder);
 			conf.AddProject<ProjectSample_NoBackend>(target, false, SolutionFolder);
 			
 			// Adding an already auto included dependency, so it can be moved to more appropriate folder

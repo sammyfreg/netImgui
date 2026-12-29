@@ -4,12 +4,12 @@
 //! @Name		: NetImgui
 //=================================================================================================
 //! @author		: Sammy Fatnassi
-//! @date		: 2026/12/28
-//! @version	: v1.13.12
+//! @date		: 2026/12/29
+//! @version	: v1.13.13
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.12"	// Server can connect to more clients of an already connected config
-#define NETIMGUI_VERSION_NUM	11312
+#define NETIMGUI_VERSION		"1.13.13"	// Send files to the Server, client approval and safer clipboard sharing
+#define NETIMGUI_VERSION_NUM	11313
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include
@@ -113,6 +113,20 @@
 //-------------------------------------------------------------------------------------------------
 #ifndef NETIMGUI_CLIENT_PORT_RETRY
 	#define NETIMGUI_CLIENT_PORT_RETRY			10
+#endif
+
+//-------------------------------------------------------------------------------------------------
+// Let a Client ask the Server to save a file, with 'SendFile'. Disabled by default, must be set
+// to 1 on both the Client and the Server.
+// Note:	Nothing is written without the Server user accepting it in a file dialog, but NetImgui has
+//			no authentication or encryption. Only enable it on a Server used on a trusted network.
+// Note:	Programs, scripts, installers and disk images (.exe, .bat, .msi, .iso, ...) are never sent by
+//			the Client nor accepted by the Server. Content of archives (.zip, ...) isn't verified.
+// Note:	The Server decides of the maximum file size, and of which Clients can send files. These
+//			settings are in 'NetImguiServer_App.h', and the Client receives the result when connecting.
+//-------------------------------------------------------------------------------------------------
+#ifndef NETIMGUI_SENDFILE_ENABLED
+	#define NETIMGUI_SENDFILE_ENABLED			0
 #endif
 
 //-------------------------------------------------------------------------------------------------
@@ -242,6 +256,28 @@ NETIMGUI_API	void				SendDataTexture(ImTextureID textureId, void* pData, uint16_
 #if NETIMGUI_IMGUI_TEXTURES_ENABLED
 NETIMGUI_API	void				SendDataTexture(const ImTextureRef& textureRef, void* pData, uint16_t width, uint16_t height, eTexFormat format, uint32_t dataSize=0);
 #endif
+
+//=================================================================================================
+// Ask the NetImguiServer application to save a file on its computer. The Server user gets a file
+// dialog to pick the name and location, using these parameters as default values, or to cancel.
+//
+// Returns true when the file is waiting to be sent. The data is copied and can be released right
+// after this call. Returns false when not connected, when the Server doesn't accept files or this one
+// is bigger than its maximum size, when too many files are already waiting, when the type of file is
+// blocked (.exe, .bat, ...), or when a parameter is invalid (see 'NETIMGUI_SENDFILE_ENABLED').
+//-------------------------------------------------------------------------------------------------
+// filename				: Default name of the file (UTF8, without any folder)
+// defaultFolder		: Default folder (UTF8), added to the receive folder in the Server settings. Null
+//						  or empty to use the receive folder itself. Ignored by the Server when it isn't
+//						  relative or uses '..'
+// pData				: Content of the file (can be null when dataSize is 0)
+// dataSize				: Number of bytes in the file
+//-------------------------------------------------------------------------------------------------
+// Note: For an example, consult 'SampleSendFile.cpp'
+// Note: Client isn't told if the file was saved or refused by the Server user
+// Note: Files not entirely sent yet are lost on disconnect, and drawing is paused during a transfer
+//=================================================================================================
+NETIMGUI_API	bool				SendFile(const char* filename, const char* defaultFolder, const void* pData, size_t dataSize);
 
 //=================================================================================================
 // Start a new Imgui Frame and wait for Draws commands, using ImContext that was active on connect.

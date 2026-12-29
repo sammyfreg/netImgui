@@ -381,8 +381,14 @@ void UpdateClientDraw()
 		RemoteClient::Client& client = RemoteClient::Client::Get(i);
 		if( client.mbIsConnected )
 		{
-			if (client.mbIsReleased) {
-				client.Uninitialize();
+			// Files are entirely received, still offer the remaining ones after a disconnect.
+			// 'mbIsReleased' must be read first, since no file can be received once it is set
+			const bool bIsReleased	= client.mbIsReleased;
+			const bool bHadFile		= client.ProcessPendingFile();
+			if (bIsReleased) {
+				if (!bHadFile) {
+					client.Uninitialize();
+				}
 			}
 			else
 			{

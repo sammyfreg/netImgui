@@ -9,6 +9,7 @@
 //	- Rendering:		Does nothing, no GPU needed
 //	- Settings folder:	Temporary folder, to never modify the settings of a real server
 //	- Clipboard:		Local to this program, to never modify the user clipboard
+//	- File dialogs:		Answered by the test, without showing them
 //	- Listening:		Only on loopback, to not trigger a Windows Firewall prompt
 //=================================================================================================
 
@@ -34,11 +35,19 @@
 #define HAL_Startup					HAL_Startup_Unused
 #define HAL_GetUserSettingFolder	HAL_GetUserSettingFolder_Unused
 #define HAL_GetClipboardUpdated		HAL_GetClipboardUpdated_Unused
+#define HAL_IsClipboardPrivate		HAL_IsClipboardPrivate_Unused
+#define HAL_GetSocketAddress		HAL_GetSocketAddress_Real
+#define HAL_SelectSaveFile			HAL_SelectSaveFile_Unused
+#define HAL_ConfirmWarning			HAL_ConfirmWarning_Unused
 #include "NetImguiServer_HAL_Windows.cpp"
 #include "Win32DX11/NetImguiServer_HAL_win32.cpp"
 #undef HAL_Startup
 #undef HAL_GetUserSettingFolder
 #undef HAL_GetClipboardUpdated
+#undef HAL_IsClipboardPrivate
+#undef HAL_GetSocketAddress
+#undef HAL_SelectSaveFile
+#undef HAL_ConfirmWarning
 
 //=================================================================================================
 // Replacement for platform specific functions of the server
@@ -48,6 +57,24 @@ namespace NetImguiTest
 	static std::string	gFolder;
 	static std::string	gClipboard;						// Clipboard content on the server
 	static bool			gbClipboardUpdated = false;		// Set to true after modifying 'gClipboard' directly
+	static bool			gbClipboardPrivate = false;		// Content comes from a password manager
+	static std::string	gRemoteAddress;					// Address of the next clients, when not on this computer
+	static std::mutex	gRemoteAddressLock;
+
+	// Last file dialog shown to the user
+	struct SaveDialog
+	{
+		std::string	mTitle;
+		std::string	mReceiveFolder;
+		std::string	mFolder;
+		std::string	mFilename;
+		int			mCount			= 0;
+		int			mWarningCount	= 0;
+		bool		mbAccept		= true;					// Answer of the user to the file dialog
+		bool		mbAcceptWarning	= false;				// Answer of the user to the warning about a risky file
+		std::string	mSavedName		= "Saved.bin";			// Name picked by the user
+	};
+	static SaveDialog	gSaveDialog;
 }
 
 namespace NetImguiServer { namespace App
@@ -73,6 +100,41 @@ bool HAL_GetClipboardUpdated()
 	NetImguiTest::gbClipboardUpdated	= false;
 	return bUpdated;
 }
+
+bool HAL_IsClipboardPrivate()
+{
+	return NetImguiTest::gbClipboardPrivate;
+}
+
+bool HAL_GetSocketAddress(NetImgui::Internal::Network::SocketInfo* pClientSocket, std::string& outAddress, bool& outIsThisComputer)
+{
+	const bool bSuccess = HAL_GetSocketAddress_Real(pClientSocket, outAddress, outIsThisComputer);
+	std::lock_guard<std::mutex> guard(NetImguiTest::gRemoteAddressLock);
+	if( !NetImguiTest::gRemoteAddress.empty() ){
+		outAddress			= NetImguiTest::gRemoteAddress;
+		outIsThisComputer	= false;
+	}
+	return bSuccess;
+}
+
+#if SERVER_SENDFILE_ENABLED
+bool HAL_SelectSaveFile(const char* title, const char* receiveFolder, const char* clientFolder, const char* defaultFilename, std::string& outPath)
+{
+	NetImguiTest::gSaveDialog.mTitle	= title;
+	NetImguiTest::gSaveDialog.mReceiveFolder = receiveFolder;
+	NetImguiTest::gSaveDialog.mFolder	= clientFolder;
+	NetImguiTest::gSaveDialog.mFilename	= defaultFilename;
+	NetImguiTest::gSaveDialog.mCount++;
+	outPath								= NetImguiTest::gFolder + "\\" + NetImguiTest::gSaveDialog.mSavedName;
+	return NetImguiTest::gSaveDialog.mbAccept;
+}
+
+bool HAL_ConfirmWarning(const char*, const char*)
+{
+	NetImguiTest::gSaveDialog.mWarningCount++;
+	return NetImguiTest::gSaveDialog.mbAcceptWarning;
+}
+#endif
 
 // Texture handling normally done by the renderer backend
 void HAL_RenderDrawData(ImDrawData* pDrawData)
@@ -136,7 +198,7 @@ using ServerClient	= NetImguiServer::RemoteClient::Client;
 //=================================================================================================
 void FolderCleanup()
 {
-	const char* files[] = {"netImgui.cfg", "netImgui_2.cfg", "Background.png", "Shared\\netImgui.cfg"};
+	const char* files[] = {"netImgui.cfg", "netImgui_2.cfg", "Background.png", "Saved.bin", "Saved.EXE", "Shared\\netImgui.cfg"};
 	for(const char* file : files)
 	{
 		const std::string path = gFolder + "\\" + file;
@@ -264,6 +326,7 @@ void Test_Connect()
 	CHECK(strcmp(client.mServerVersion.mClientName, App::HAL_GetServerName()) == 0);
 	CHECK(client.mServerVersion.mVersion == Internal::CmdVersion::eVersion::_current);
 	CHECK(strcmp(GetServerClient().mInfoName, "FakeClient") == 0);
+	CHECK(client.mServerVersion.mFileSizeMaxMB == (SERVER_SENDFILE_ENABLED ? NETIMGUI_SENDFILE_SIZE_MAX_MB : 0));
 
 	// Client gets asked to draw something, with the available size
 	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mInputCount > 1; }));
@@ -599,21 +662,14 @@ void Test_InputText()
 //=================================================================================================
 // TESTS : Clipboard
 //=================================================================================================
+#if NETIMGUI_SERVER_CLIPBOARD_ENABLED
 void Test_Clipboard()
 {
 	FakeClient client, clientOther;
-	FolderStartup();
-	ServerStartup();
 	gClipboard			= "Initial";
 	gbClipboardUpdated	= true;
-	ConnectClient(client);
+	InputStartup(client);	// Clicks on the client
 	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == "Initial"; }));
-
-	// Current content is sent to a new client, even when it didn't change since
-	REQUIRE(clientOther.Connect(Config::Server::sPort));
-	CHECK(ServerWaitUntil([&](){ clientOther.Update(); return clientOther.mClipboard == "Initial"; }));
-	clientOther.CloseConnection();
-	REQUIRE(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsFree.load(); }));
 
 	const std::string texts[] = {"Text \xC3\xA9", std::string(200000, 'x'), "End"};
 	for(const std::string& text : texts)
@@ -623,10 +679,132 @@ void Test_Clipboard()
 
 		gClipboard			= text + " from server";
 		gbClipboardUpdated	= true;
+		SetMouseButton(client, 0, true);
+		SetMouseButton(client, 0, false);
 		CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == text + " from server"; }));
 	}
 	ServerShutdown();
 }
+
+// The clipboard can contain passwords, only the client that the user interacts with can access it
+void Test_ClipboardPrivacy()
+{
+	FakeClient client, clientOther;
+	gClipboard			= "Secret";
+	gbClipboardUpdated	= true;
+	FolderStartup();
+	ServerStartup();
+	auto update = [&](FakeClient& waitOn)
+	{
+		const uint32_t inputCount = waitOn.mInputCount;	// Inputs are sent after the clipboard
+		REQUIRE(ServerWaitUntil([&](){ client.Update(); clientOther.Update(); return waitOn.mInputCount > inputCount + 3; }));
+	};
+	auto pressKey = [&](FakeClient& waitOn)
+	{
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftCtrl, true);
+		update(waitOn);
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftCtrl, false);
+		update(waitOn);
+	};
+
+	// Connected, displayed and selected, but not used yet
+	client.mVersion.mFlags |= static_cast<uint8_t>(Internal::CmdVersion::eFlags::FocusOnConnect);
+	ConnectClient(client);
+	update(client);
+	CHECK(GetServerClient().mbIsVisible);
+	CHECK(client.mClipboard.empty());
+
+	// Can't replace the content either, but still gets its own text back
+	REQUIRE(client.SendClipboard("Unwanted"));
+	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == "Unwanted"; }));
+	CHECK(gClipboard == "Secret");
+
+	// Only sent to the client in use
+	REQUIRE(clientOther.Connect(Config::Server::sPort));
+	REQUIRE(ServerWaitUntil([](){ return ServerClient::Get(1).mbWindowShown; }));
+	ServerRunFrames(10); // First client gets its selection back
+	const ImVec2 areaPos = GetClientAreaPos();
+	ImGui::GetIO().AddMousePosEvent(areaPos.x + 100.f, areaPos.y + 100.f);
+	SetMouseButton(client, 0, true);
+	SetMouseButton(client, 0, false);
+	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == "Secret"; }));
+	update(clientOther);
+	CHECK(clientOther.mClipboard.empty());
+	REQUIRE(clientOther.SendClipboard("Unwanted"));
+	CHECK(ServerWaitUntil([&](){ clientOther.Update(); return clientOther.mClipboard == "Unwanted"; }));
+	CHECK(gClipboard == "Secret");
+
+	// Something copied later, only sent the next time the client is used. The keyboard works too
+	gClipboard			= "Later";
+	gbClipboardUpdated	= true;
+	update(client);
+	CHECK(client.mClipboard == "Secret");
+	pressKey(client);
+	CHECK(client.mClipboard == "Later");
+
+	// No change accepted once unused for some time
+	GetServerClient().mLastUserInputTime -= std::chrono::minutes(1);
+	REQUIRE(client.SendClipboard("Unwanted"));
+	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == "Unwanted"; }));
+	CHECK(gClipboard == "Later");
+
+	// Password manager: previous content is cleared, without sending the new one
+	gClipboard			= "Password";
+	gbClipboardPrivate	= true;
+	gbClipboardUpdated	= true;
+	pressKey(client);
+	CHECK(client.mClipboard.empty());
+	gClipboard			= "Normal";
+	gbClipboardPrivate	= false;
+	gbClipboardUpdated	= true;
+	pressKey(client);
+	CHECK(client.mClipboard == "Normal");
+
+	// Disabled by the user, setting is saved
+	Config::Server::sClipboardShare = false;
+	Config::Client::SaveAll();
+	Config::Server::sClipboardShare = true;
+	Config::Client::LoadAll();
+	CHECK(!Config::Server::sClipboardShare);
+	gClipboard			= "Disabled";
+	gbClipboardUpdated	= true;
+	pressKey(client);
+	CHECK(client.mClipboard == "Normal");
+	REQUIRE(client.SendClipboard("Own text"));
+	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == "Own text"; }));
+	CHECK(gClipboard == "Disabled");
+	CHECK(clientOther.mClipboard == "Unwanted");
+	CHECK(gbClipboardUpdated);	// Not even read
+
+	// Enabled again, receives what was copied in the meantime
+	Config::Server::sClipboardShare = true;
+	pressKey(client);
+	CHECK(client.mClipboard == "Disabled");
+	ServerShutdown();
+}
+
+#else
+
+// Clipboard is never read or modified when disabled in the build settings, no matter what the user setting is
+void Test_ClipboardDisabled()
+{
+	FakeClient client;
+	gClipboard			= "Secret";
+	gbClipboardUpdated	= true;
+	InputStartup(client);	// Clicks on the client
+	REQUIRE(Config::Server::sClipboardShare);
+	const uint32_t inputCount = client.mInputCount;
+	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mInputCount > inputCount + 3; }));
+	CHECK(client.mClipboard.empty());
+
+	// Can still copy/paste inside of itself
+	REQUIRE(client.SendClipboard("Own text"));
+	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == "Own text"; }));
+	CHECK(gClipboard == "Secret");
+	CHECK(gbClipboardUpdated);	// Not even read
+	ServerShutdown();
+}
+#endif // NETIMGUI_SERVER_CLIPBOARD_ENABLED
 
 //=================================================================================================
 // TESTS : Background
@@ -1186,6 +1364,126 @@ void MouseClick(const ImVec2& pos)
 	ServerRunFrames(3);
 }
 
+// Select a client by clicking on its tab, like a user
+void ClickTab(uint32_t clientIndex)
+{
+	const ImGuiWindow* pWindow = ImGui::FindWindowByName(ServerClient::Get(clientIndex).mWindowID);
+	REQUIRE(pWindow && pWindow->DockNode && pWindow->DockNode->TabBar);
+	ImGuiTabBar* pTabBar	= pWindow->DockNode->TabBar;
+	const ImGuiTabItem* pTab= ImGui::TabBarFindTabByID(pTabBar, pWindow->TabId);
+	REQUIRE(pTab);
+	MouseClick(ImVec2(pTabBar->BarRect.Min.x + pTab->Offset + 10.f, pTabBar->BarRect.GetCenter().y));
+	REQUIRE(IsOnlyVisibleClient(clientIndex));
+}
+
+#if NETIMGUI_SERVER_CLIPBOARD_ENABLED
+// Text copied in a client is available in the next one selected
+void Test_ClipboardTabs()
+{
+	FakeClient clients[3];
+	gClipboard			= "Initial";
+	gbClipboardUpdated	= true;
+	FolderStartup();
+	ServerStartup();
+	for(uint32_t i(0); i<3; ++i){
+		ConnectClientAt(clients[i], i);
+	}
+	ServerRunFrames(12);
+	auto update			= [&](){ for(FakeClient& client : clients){ client.Update(); } };
+	auto waitClipboard	= [&](uint32_t index, const std::string& text){ return ServerWaitUntil([&](){ update(); return clients[index].mClipboard == text; }); };
+	auto pressCopy		= [&]()
+	{
+		for(bool bDown : {true, false}){
+			ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftCtrl, bDown);
+			ImGui::GetIO().AddKeyEvent(ImGuiKey_C, bDown);
+			ServerRunFrames(4);
+		}
+	};
+	CHECK(clients[0].mClipboard.empty() && clients[1].mClipboard.empty() && clients[2].mClipboard.empty());
+
+	// Selecting a tab is enough, without clicking or typing in the client
+	for(uint32_t i : {1u, 0u}){
+		ClickTab(i);
+		CHECK(waitClipboard(i, "Initial"));
+	}
+
+	for(uint32_t i(0); i<4; ++i)
+	{
+		const uint32_t from		= i % 2;
+		const uint32_t to		= 1 - from;
+		const std::string text	= "Text " + std::to_string(i);
+		pressCopy();
+		REQUIRE(clients[from].SendClipboard(text.c_str()));
+		CHECK(ServerWaitUntil([&](){ return gClipboard == text; }));
+		ClickTab(to);
+		CHECK(waitClipboard(to, text));
+		CHECK(waitClipboard(from, text)); // Can also paste it in itself
+	}
+	CHECK(clients[2].mClipboard.empty()); // Never used
+
+	// Not accepted from a client that isn't visible anymore, which gets the shared content back once selected
+	pressCopy();
+	ClickTab(1);
+	REQUIRE(clients[0].SendClipboard("Hidden"));
+	CHECK(waitClipboard(0, "Hidden"));
+	ServerRunFrames(4);
+	CHECK(gClipboard == "Text 3" && clients[1].mClipboard == "Text 3");
+	ClickTab(0);
+	CHECK(waitClipboard(0, "Text 3"));
+
+	// Something was copied in another program after the last use of the client
+	pressCopy();
+	gClipboard			= "Other program";
+	gbClipboardUpdated	= true;
+	ServerRunFrames(2);
+	REQUIRE(clients[0].SendClipboard("Too late"));
+	CHECK(waitClipboard(0, "Too late"));
+	CHECK(gClipboard == "Other program");
+
+	// Client selecting itself while the user is busy
+	clients[2].CloseConnection();
+	REQUIRE(ServerWaitUntil([](){ return ServerClient::Get(2).mbIsFree.load(); }));
+	clients[2].mVersion.mFlags |= static_cast<uint8_t>(Internal::CmdVersion::eFlags::FocusOnConnect);
+	ConnectClientAt(clients[2], 2);
+	for(int i(0); i<30; ++i)
+	{
+		const ImVec2 areaPos = GetClientAreaPos();
+		ImGui::GetIO().AddMousePosEvent(areaPos.x, areaPos.y - 200.f);	// Outside of clients
+		ImGui::GetIO().AddMouseButtonEvent(1, i % 2 == 0);
+		ServerRunFrames(1);
+		update();
+	}
+	CHECK(IsOnlyVisibleClient(2));
+	CHECK(clients[2].mClipboard.empty());
+	ServerShutdown();
+}
+
+// The clipboard is always received before the input asking to paste it
+void Test_ClipboardPasteOrder()
+{
+	FakeClient client;
+	InputStartup(client);
+	for(int i(0); i<200; ++i)
+	{
+		const std::string text	= "Text " + std::to_string(i);
+		gClipboard				= text;
+		gbClipboardUpdated		= true;
+		client.mbClipboardAtPaste = false;
+		client.mClipboardAtPaste.clear();
+		ImGui::GetIO().ConfigInputTrickleEventQueue = false; // Both keys and clipboard on the same frame
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftCtrl, true);
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_V, true);
+		REQUIRE(ServerWaitUntil([&](){ client.Update(); return client.mbClipboardAtPaste; }));
+		CHECK(client.mClipboardAtPaste == text);
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_V, false);
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftCtrl, false);
+		REQUIRE(ServerWaitUntil([&](){ client.Update(); return !client.mInput.IsKeyDown(Internal::CmdInput::ImGuiKey_V); }));
+	}
+	ServerShutdown();
+}
+
+#endif // NETIMGUI_SERVER_CLIPBOARD_ENABLED
+
 // Small cross on the right side of the client tab
 void ClickTabClose(uint32_t clientIndex)
 {
@@ -1250,6 +1548,155 @@ int GetLogCount(const char* text)
 	}
 	return count;
 }
+
+#if NETIMGUI_SERVER_APPROVAL_ENABLED
+void SetRemoteAddress(const char* address)
+{
+	std::lock_guard<std::mutex> guard(gRemoteAddressLock);
+	gRemoteAddress = address;
+}
+
+bool IsApprovalShown()
+{
+	return IsWindowShown("New client##Approval");
+}
+
+// Click on a button of the popup with the mouse, once it accepts it
+void AnswerApproval(bool bAllow)
+{
+	REQUIRE(ServerWaitUntil([](){ return IsApprovalShown(); }));
+	std::this_thread::sleep_for(std::chrono::milliseconds(800));
+	ServerRunFrames(4);
+	const ImGuiWindow* pWindow	= ImGui::FindWindowByName("New client##Approval");
+	const float posX			= pWindow->Pos.x + pWindow->Size.x * (bAllow ? 0.75f : 0.25f);
+	MouseClick(ImVec2(posX, pWindow->Pos.y + pWindow->Size.y - ImGui::GetStyle().WindowPadding.y - 5.f));
+	REQUIRE(ServerWaitUntil([](){ return !IsApprovalShown(); }));
+}
+
+void Test_Approval()
+{
+	FakeClient client, clientOther;
+	FolderStartup();
+	ServerStartup();
+	gClipboard			= "Secret";
+	gbClipboardUpdated	= true;
+
+	// Nothing is exchanged with an unknown client, not even the user name
+	SetRemoteAddress("10.0.0.1");
+	Internal::StringCopy(client.mVersion.mClientName, "Name\nFake line");
+	REQUIRE(client.Connect(Config::Server::sPort));
+	CHECK(strcmp(client.mServerVersion.mClientName, "NetImgui Server") == 0);
+	REQUIRE(client.SendFrame(kColorA));
+	REQUIRE(ServerWaitUntil([](){ return IsApprovalShown(); }));
+	NetImguiServer::Network::ApprovalRequest request;
+	REQUIRE(NetImguiServer::Network::GetApprovalRequest(request));
+	CHECK(request.mAddress == "10.0.0.1" && request.mClientName == "Name Fake line");
+
+	// Keyboard and early clicks are ignored
+	for(ImGuiKey key : {ImGuiKey_Enter, ImGuiKey_Space, ImGuiKey_Escape}){
+		ImGui::GetIO().AddKeyEvent(key, true);
+		ServerRunFrames(3);
+		ImGui::GetIO().AddKeyEvent(key, false);
+		ServerRunFrames(3);
+	}
+	CHECK(IsApprovalShown());
+	std::this_thread::sleep_for(std::chrono::milliseconds(800));
+	for(ImGuiKey key : {ImGuiKey_Enter, ImGuiKey_Space, ImGuiKey_Escape}){
+		ImGui::GetIO().AddKeyEvent(key, true);
+		ServerRunFrames(3);
+		ImGui::GetIO().AddKeyEvent(key, false);
+		ServerRunFrames(3);
+	}
+	CHECK(IsApprovalShown());
+	client.Update();
+	CHECK(client.IsConnected() && client.mInputCount == 0 && client.mClipboard.empty());
+	CHECK(!GetServerClient().mbIsConnected && !GetServerClient().mbIsFree);
+	CHECK(GetFrameColor() == 0);
+
+	// Accepted, what was already sent is then used
+	AnswerApproval(true);
+	CHECK(ServerWaitUntil([&](){ client.Update(); return GetFrameColor() == kColorA && client.mInputCount > 1; }));
+	DisconnectClient(client);
+
+	// Remembered for this address, that can now know the name of the user
+	REQUIRE(client.Connect(Config::Server::sPort));
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
+	CHECK(strcmp(client.mServerVersion.mClientName, App::HAL_GetServerName()) == 0);
+
+	// But not for others
+	SetRemoteAddress("10.0.0.2");
+	REQUIRE(clientOther.Connect(Config::Server::sPort));
+	AnswerApproval(false);
+	CHECK(ServerWaitUntil([&](){ clientOther.Update(); return !clientOther.IsConnected() && ServerClient::Get(1).mbIsFree; }));
+	CHECK(GetServerClient().mbIsConnected);
+
+	// Refused without asking again, before even answering it
+	REQUIRE(clientOther.ConnectSilent(Config::Server::sPort));
+	CHECK(!clientOther.Receive(clientOther.mServerVersion, 1000));
+	ServerRunFrames(10);
+	CHECK(!IsApprovalShown());
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsFree.load(); }));
+
+	DisconnectClient(client);
+	ServerRunFrames(10);
+	CHECK(GetLogCount("is waiting for the approval of the server user") == 2);
+	CHECK(GetLogCount("\nFake line") == 0);
+	CHECK(GetLogCount("Clients of address '10.0.0.1' allowed by the server user") == 1);
+	CHECK(GetLogCount("Clients of address '10.0.0.2' refused by the server user") == 1);
+	CHECK(GetLogCount("Allowed by the server user, using Dear ImGui") == 1);
+	CHECK(GetLogCount("Refused a client of address '10.0.0.2'") == 1);
+	ServerShutdown();
+}
+
+void Test_ApprovalWaiting()
+{
+	FakeClient clients[5], clientLocal;
+	FolderStartup();
+	ServerStartup();
+
+	// Only 1 popup for the same address, and no more than 4 clients waiting
+	SetRemoteAddress("10.0.0.1");
+	for(int i(0); i<4; ++i){
+		REQUIRE(clients[i].Connect(Config::Server::sPort));
+	}
+	REQUIRE(clients[4].Connect(Config::Server::sPort));
+	CHECK(ServerWaitUntil([&](){ clients[4].Update(); return !clients[4].IsConnected(); }));
+
+	// Others can still connect
+	SetRemoteAddress("");
+	REQUIRE(clientLocal.Connect(Config::Server::sPort));
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(4).mbIsConnected; }));
+
+	AnswerApproval(true);
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(0).mbIsConnected && ServerClient::Get(1).mbIsConnected && ServerClient::Get(2).mbIsConnected && ServerClient::Get(3).mbIsConnected; }));
+
+	// Waits for the other popup to be closed, and doesn't prevent the server from closing
+	ClickMainMenu("Settings");
+	REQUIRE(ServerWaitUntil([](){ return IsWindowShown("Server Configuration"); }));
+	SetRemoteAddress("10.0.0.2");
+	REQUIRE(clients[4].Connect(Config::Server::sPort));
+	ServerRunFrames(10);
+	CHECK(IsWindowShown("Server Configuration") && !IsApprovalShown());
+	ClickItem("Server Configuration", {"Cancel"});
+	CHECK(ServerWaitUntil([](){ return IsApprovalShown(); }));
+	ServerShutdown();
+}
+
+void Test_ApprovalConfig()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	SetRemoteAddress("10.0.0.1");
+	REQUIRE(client.Listen());
+	AddClientConfig(client.mPort, true);
+	CHECK(client.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
+	CHECK(!IsApprovalShown());
+	CHECK(strcmp(client.mServerVersion.mClientName, App::HAL_GetServerName()) == 0);
+	ServerShutdown();
+}
+#endif // NETIMGUI_SERVER_APPROVAL_ENABLED
 
 void Test_LogWindow()
 {
@@ -1448,7 +1895,7 @@ void Test_MenuSettings()
 	CHECK(!IsWindowShown(kWindow));
 	CHECK(!Config::Server::sCompressionEnable);
 	CHECK(Config::Server::sPort == port);
-	CHECK(!FileRead("netImgui.cfg").empty());
+	CHECK(FileRead("netImgui.cfg").find("\"FileReceiveFolder\": \"Received\"") != std::string::npos);
 
 	// Clients are told about the change
 	FakeClient client;
@@ -1597,6 +2044,406 @@ void Test_MenuClientsConnected()
 }
 
 //=================================================================================================
+// TESTS : Address of clients
+//=================================================================================================
+void Test_LocalNetwork()
+{
+	auto getAddress = [](const char* text)
+	{
+		sockaddr_storage address = {};
+		if( strchr(text, ':') ){
+			address.ss_family = AF_INET6;
+			REQUIRE(inet_pton(AF_INET6, text, &reinterpret_cast<sockaddr_in6&>(address).sin6_addr) == 1);
+		}
+		else{
+			address.ss_family = AF_INET;
+			REQUIRE(inet_pton(AF_INET, text, &reinterpret_cast<sockaddr_in&>(address).sin_addr) == 1);
+		}
+		return address;
+	};
+	struct Entry { const char* mRemote; const char* mLocal; bool mbLocal; };
+	const Entry entries[] = {
+		{"127.0.0.1",		"127.0.0.1", true},		{"10.1.2.3",		"10.0.0.1", true},		{"192.168.1.5",		"192.168.1.2", true},
+		{"172.16.0.1",		"10.0.0.1", true},		{"172.31.255.1",	"10.0.0.1", true},		{"169.254.3.4",		"169.254.1.1", true},
+		{"203.0.113.7",		"203.0.113.7", true},	{"203.0.113.8",		"203.0.113.7", false},	{"8.8.8.8",			"192.168.1.2", false},
+		{"172.15.0.1",		"10.0.0.1", false},		{"172.32.0.1",		"10.0.0.1", false},		{"192.169.1.1",		"192.168.1.2", false},
+		{"100.64.0.1",		"10.0.0.1", false},		{"0.0.0.0",			"10.0.0.1", false},
+		{"::1",				"::1", true},			{"fe80::1",			"fe80::2", true},		{"fd12:3456::1",	"2001:db8::1", true},
+		{"2001:db8:1:2::9",	"2001:db8:1:2::1", true},						{"2001:db8:1:3::9",	"2001:db8:1:2::1", false},
+		{"::ffff:10.0.0.1",	"2001:db8::1", true},	{"::ffff:8.8.8.8",	"::ffff:10.0.0.1", false},	{"::",			"::1", false}};
+	for(const Entry& entry : entries)
+	{
+		const bool bLocal = App::IsLocalAddress(getAddress(entry.mRemote), getAddress(entry.mLocal));
+		if( bLocal != entry.mbLocal ){
+			printf("         Problem with address: %s (from %s)\n", entry.mRemote, entry.mLocal);
+		}
+		CHECK(bLocal == entry.mbLocal);
+	}
+	CHECK(!App::IsLocalAddress(sockaddr_storage(), sockaddr_storage()));
+}
+
+//=================================================================================================
+// TESTS : Files received from a client
+//=================================================================================================
+#if SERVER_SENDFILE_ENABLED
+
+// Send a file, and wait for the user to answer the dialog
+void SendFileAndWait(FakeClient& client, const char* filename, const char* folder, const std::string& content = "Content")
+{
+	const int dialogCount = gSaveDialog.mCount;
+	REQUIRE(client.SendFile(filename, folder, content));
+	REQUIRE(ServerWaitUntil([&](){ return gSaveDialog.mCount > dialogCount; }));
+}
+
+void Test_File()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+
+	std::string content;
+	for(int i(0); i<100003; ++i){
+		content.push_back(static_cast<char>(i*7));
+	}
+	SendFileAndWait(client, "Caf\xC3\xA9.bin", "Captures/Today", content);
+	CHECK(gSaveDialog.mFilename == "Caf\xC3\xA9.bin");
+	CHECK(gSaveDialog.mReceiveFolder == "Received");
+	CHECK(gSaveDialog.mFolder == "Captures/Today");
+	CHECK(gSaveDialog.mTitle.find("FakeClient") != std::string::npos);
+	CHECK(FileRead("Saved.bin") == content);
+	CHECK(FileRead("Saved.bin:Zone.Identifier").find("ZoneId=3") != std::string::npos); // Windows warns before running it
+
+	// Smaller file replacing the first one, then empty one
+	SendFileAndWait(client, "Small.bin", "", "Small");
+	CHECK(FileRead("Saved.bin") == "Small");
+	SendFileAndWait(client, "Empty.bin", "", "");
+	CHECK(FileRead("Saved.bin").empty());
+
+	// Client leaving right after sending its files
+	const int dialogCount = gSaveDialog.mCount;
+	REQUIRE(client.SendFile("First.bin", "", "First"));
+	REQUIRE(client.SendFile("Last.bin", "", "Last"));
+	REQUIRE(WaitUntil([](){ std::lock_guard<std::mutex> guard(GetServerClient().mPendingFilesLock); return GetServerClient().mPendingFiles.size() == 2; }));
+	DisconnectClient(client);
+	CHECK(gSaveDialog.mCount == dialogCount+2);
+	CHECK(FileRead("Saved.bin") == "Last");
+	ServerShutdown();
+}
+
+// Nothing is saved when canceled, and the user is not asked forever
+void Test_FileCancel()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	gSaveDialog.mbAccept = false;
+	SendFileAndWait(client, "File.bin", "");
+	SendFileAndWait(client, "File.bin", "");
+	gSaveDialog.mbAccept = true;
+	SendFileAndWait(client, "File.bin", "", "Accepted");	// Accepting a file starts over
+	CHECK(FileRead("Saved.bin") == "Accepted");
+	gSaveDialog.mbAccept = false;
+	for(int i(0); i<3; ++i){
+		SendFileAndWait(client, "File.bin", "", "Canceled");
+	}
+
+	const int dialogCount = gSaveDialog.mCount;
+	REQUIRE(client.SendFile("Refused.bin", "", "Refused"));
+	REQUIRE(client.SendFrame(kColorA));
+	CHECK(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
+	CHECK(gSaveDialog.mCount == dialogCount);
+	CHECK(FileRead("Saved.bin") == "Accepted");
+
+	// Asked again after a new connection
+	DisconnectClient(client);
+	ServerRunFrames(10);
+	CHECK(GetLogCount("Refused file 'Refused.bin'") == 1);
+	ConnectClient(client);
+	SendFileAndWait(client, "File.bin", "");
+	ServerShutdown();
+}
+
+// Only a limited number of files can wait on the user
+void Test_FileFlood()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	for(int i(0); i<40; ++i){
+		REQUIRE(client.SendFile("Flood.bin", "", "Flood"));
+	}
+	REQUIRE(client.SendName("Done"));
+	REQUIRE(WaitUntil([](){ return !GetServerClient().mPendingClientNameIn.IsNull(); }));
+	ServerRunFrames(50);
+	CHECK(gSaveDialog.mCount == 16);
+	ServerShutdown();
+}
+
+// Name and folder used by the dialog can't point outside of the server folder, or mislead the user
+void Test_FileUnsafePath()
+{
+	const std::pair<const char*, const char*> filenames[] = {
+		{"../../Up.txt",				"Up.txt"},			{"C:\\Windows\\System.ini",		"System.ini"},
+		{"\\\\Computer\\Share\\a.txt",	"a.txt"},			{"file.txt:stream",				"file.txt_stream"},
+		{"%USERNAME%.txt",				"_USERNAME_.txt"},	{"Line\nBreak\t.txt",			"Line_Break_.txt"},
+		{"Fake\xE2\x80\xAEgpj.doc",		"Fake_gpj.doc"},	{"document.doc. . ",			"document.doc"},
+		{"Folder/",						"Unnamed"},			{"..",							"Unnamed"}};
+	const std::pair<const char*, bool> folders[] = {
+		{"Captures", true},		{"Captures\\Sub/Folder/", true},	{"./Captures", true},	{"..Name", true},
+		{"..", false},			{"Captures/../..", false},			{"Captures\\.. \\", false},	{"...", false},
+		{"C:\\Windows", false},	{"C:", false},						{"/Root", false},		{"\\\\Computer\\Share", false},
+		{"%TEMP%", false}};
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	for(const auto& filename : filenames)
+	{
+		SendFileAndWait(client, filename.first, "");
+		if( gSaveDialog.mFilename != filename.second ){
+			printf("         Problem with name: %s\n", filename.first);
+		}
+		CHECK(gSaveDialog.mFilename == filename.second);
+	}
+	for(const auto& folder : folders)
+	{
+		SendFileAndWait(client, "File.bin", folder.first);
+		if( gSaveDialog.mFolder != (folder.second ? folder.first : "") ){
+			printf("         Problem with folder: %s\n", folder.first);
+		}
+		CHECK(gSaveDialog.mFolder == (folder.second ? folder.first : ""));
+	}
+
+	ServerShutdown();
+}
+
+// Default folder is the one of the settings, followed by the client one. Leaves no empty folder behind
+void Test_FileReceiveFolder()
+{
+	FolderStartup();
+	auto isFolder = [](const std::wstring& path) {
+		const DWORD attributes = GetFileAttributesW(path.c_str());
+		return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+	};
+	const std::wstring root		= App::ConvertToWide(gFolder.c_str());
+	const std::wstring missing	= root + L"\\Missing";
+	{
+		// Absolute path, everything has to be created
+		const App::ReceiveFolder folder((gFolder + "/Missing/Received\\").c_str(), "Captures//./Caf\xC3\xA9/");
+		CHECK(folder.GetPath() == missing + L"\\Received\\Captures\\Caf\u00E9");
+		CHECK(isFolder(folder.GetPath()));
+	}
+	CHECK(!isFolder(missing));
+	{
+		// Folders with something in them are kept, and used again
+		const App::ReceiveFolder folder((gFolder + "\\Missing").c_str(), "Used");
+		std::ofstream(folder.GetPath() + L"\\File.bin") << "Content";
+	}
+	{
+		const App::ReceiveFolder folder((gFolder + "\\Missing").c_str(), "Used/Empty");
+		CHECK(folder.GetPath() == missing + L"\\Used\\Empty");
+	}
+	CHECK(isFolder(missing + L"\\Used") && !isFolder(missing + L"\\Used\\Empty"));
+	{
+		// Stops before a client folder that can't be created
+		const App::ReceiveFolder folder((gFolder + "\\Missing").c_str(), "Used/File.bin/Sub");
+		CHECK(folder.GetPath() == missing + L"\\Used");
+	}
+	CHECK(DeleteFileW((missing + L"\\Used\\File.bin").c_str()));
+	CHECK(RemoveDirectoryW((missing + L"\\Used").c_str()));
+	CHECK(RemoveDirectoryW(missing.c_str()));
+
+	// Default folder is gone once the dialog is closed, still able to save in it
+	const uint8_t content[] = {'A', 'B'};
+	std::string error;
+	CHECK(App::HAL_SaveFile((gFolder + "\\Missing\\Used\\File.bin").c_str(), content, sizeof(content), error));
+	CHECK(error.empty());
+	CHECK(FileRead("Missing/Used/File.bin") == "AB");
+	CHECK(DeleteFileW((missing + L"\\Used\\File.bin").c_str()));
+	CHECK(RemoveDirectoryW((missing + L"\\Used").c_str()));
+	CHECK(RemoveDirectoryW(missing.c_str()));
+
+	// Relative to the executable (and not the current directory)
+	std::wstring exeFolder(32768, 0);
+	exeFolder.resize(GetModuleFileNameW(nullptr, &exeFolder[0], 32768));
+	exeFolder.resize(exeFolder.find_last_of(L'\\'));
+	const std::string relative		= "ServerUnitTest_" + std::to_string(GetCurrentProcessId());
+	const std::wstring expected		= exeFolder + L"\\" + App::ConvertToWide(relative.c_str());
+	{
+		const App::ReceiveFolder folder(relative.c_str(), "");
+		CHECK(folder.GetPath() == expected && isFolder(expected));
+	}
+	CHECK(!isFolder(expected));
+
+	// Invalid setting never ends up in the executable folder
+	const App::ReceiveFolder invalid("Invalid|Name", "");
+	CHECK(!invalid.GetPath().empty() && invalid.GetPath() != exeFolder && isFolder(invalid.GetPath()));
+
+	// Setting is saved, and never empty
+	Config::Server::sFileReceiveFolder = "D:\\Caf\xC3\xA9";
+	Config::Client::SaveAll();
+	Config::Server::sFileReceiveFolder = "Other";
+	Config::Client::LoadAll();
+	CHECK(Config::Server::sFileReceiveFolder == "D:\\Caf\xC3\xA9");
+	Config::Server::sFileReceiveFolder = "";
+	Config::Client::SaveAll();
+	Config::Client::LoadAll();
+	CHECK(Config::Server::sFileReceiveFolder == "Received");
+}
+
+// User has to confirm a second time before saving a file that can run something
+void Test_FileRisky()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	SendFileAndWait(client, "Macros.xlsm", "");
+	CHECK(gSaveDialog.mWarningCount == 0);	// Renamed to 'Saved.bin' by the user
+
+	int warningCount(0);
+	for(const char* name : {"Saved.EXE", "Saved.dll", "Saved.jpg.exe", "Saved.exe. .", "Saved.Ps1", "Saved.lnk", "Saved.xlsm", "Saved.iso"})
+	{
+		gSaveDialog.mSavedName = name;
+		GetServerClient().mFileCancelCount = 0;
+		SendFileAndWait(client, "File.bin", "");
+		if( gSaveDialog.mWarningCount != ++warningCount ){
+			printf("         Problem with name: %s\n", name);
+		}
+		CHECK(gSaveDialog.mWarningCount == warningCount);
+		CHECK(GetServerClient().mFileCancelCount == 1);
+		CHECK(GetFileAttributesA(name) == INVALID_FILE_ATTRIBUTES);
+	}
+
+	gSaveDialog.mSavedName		= "Saved.EXE";
+	gSaveDialog.mbAcceptWarning	= true;
+	SendFileAndWait(client, "File.bin", "", "Confirmed");
+	CHECK(FileRead("Saved.EXE") == "Confirmed");
+	ServerShutdown();
+}
+
+// Every file received has its result in the log
+void Test_FileLog()
+{
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	SendFileAndWait(client, "Good.bin", "", "Content");
+	gSaveDialog.mSavedName	= "Shared";			// Can't replace a folder by a file
+	SendFileAndWait(client, "Bad.bin", "", "Content");
+	gSaveDialog.mSavedName	= "Saved.EXE";
+	SendFileAndWait(client, "Risky.bin", "", "Content");
+	gSaveDialog.mbAccept	= false;
+	const int dialogCount	= gSaveDialog.mCount;
+	for(const char* name : {"Cancel1.bin", "Cancel2.bin", "Late.bin"}){	// All received before the user cancels too many
+		REQUIRE(client.SendFile(name, "", "Content"));
+	}
+	REQUIRE(WaitUntil([](){ std::lock_guard<std::mutex> guard(GetServerClient().mPendingFilesLock); return GetServerClient().mPendingFiles.size() == 3; }));
+	DisconnectClient(client);
+	ServerRunFrames(10);
+	CHECK(gSaveDialog.mCount == dialogCount + 2);
+	CHECK(GetLogCount("\tInfo\tReceived file '") == 6);
+	CHECK(GetLogCount("\tInfo\tReceived file 'Good.bin' (7 bytes) from client") == 1);
+	CHECK(GetLogCount("\tInfo\tSaved file 'Good.bin' (7 bytes) from client") == 1);
+	CHECK(GetLogCount("\tError\tCould not save file 'Bad.bin' (7 bytes) from client") == 1);
+	CHECK(GetLogCount("(code 5)") == 1);			// Access denied
+	CHECK(GetLogCount("not saved: User declined the warning") == 1);
+	CHECK(GetLogCount("not saved: File dialog was canceled") == 2);
+	CHECK(GetLogCount("\tError\tRefused file 'Late.bin' (7 bytes)") == 1);
+	ServerShutdown();
+}
+
+// Programs and scripts are refused without asking the user, even when a client tries to hide them
+void Test_FileBlocked()
+{
+	std::string program(0x100, 0);
+	program.replace(0, 2, "MZ");
+	program[0x3C] = static_cast<char>(0x80);
+	program.replace(0x80, 2, "PE");
+	std::string text = "MZ is how this text starts, without being a program. It is long enough to have the position of a header.";
+	const uint8_t* pProgram	= reinterpret_cast<const uint8_t*>(program.data());
+	const uint8_t* pText	= reinterpret_cast<const uint8_t*>(text.data());
+	CHECK(Internal::IsFileBlocked("Image.png", pProgram, program.size()));
+	CHECK(!Internal::IsFileBlocked("Image.png", pProgram, 0x82));		// Header outside of the file
+	CHECK(!Internal::IsFileBlocked("Image.png", pProgram, 2));
+	CHECK(!Internal::IsFileBlocked("Text.txt", pText, text.size()));
+	for(const char* name : {"", ".", "exe", "Folder.exe/File", "File.exe.txt", "File.executable", "File.VeryLongExtensionName", "File.txt", "File.zip"}){
+		if( Internal::IsFileBlocked(name, nullptr, 0) ){
+			printf("         Problem with name: %s\n", name);
+		}
+		CHECK(!Internal::IsFileBlocked(name, nullptr, 0));
+	}
+
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	int blockedCount(0);
+	for(const char* name : {"Program.exe", "Script.BAT", "Photo.jpg.exe", "Program.exe. .", "Folder/Setup.msi", ".cmd", "Disk.iso", "Script.ps1"})
+	{
+		REQUIRE(client.SendFile(name, "", "Content"));
+		REQUIRE(client.SendName(std::to_string(blockedCount++).c_str()));
+		CHECK(ServerWaitUntil([&](){ return GetServerClient().mInfoName == std::to_string(blockedCount-1); }));
+	}
+	REQUIRE(client.SendFile("Renamed.png", "", program));
+	SendFileAndWait(client, "File.txt", "", text);	// Others are still accepted
+	CHECK(gSaveDialog.mCount == 1 && gSaveDialog.mFilename == "File.txt");
+	CHECK(FileRead("Saved.bin") == text);
+	DisconnectClient(client);
+	ServerRunFrames(10);
+	CHECK(GetLogCount("Refused file 'Script.BAT'") == 1);
+	CHECK(GetLogCount("Refused file 'Renamed.png'") == 1);
+	CHECK(GetLogCount("is always blocked") == blockedCount + 1);
+	ServerShutdown();
+}
+
+// Files are only accepted from the local network
+void Test_FileLocalNetwork()
+{
+	// A client sending a file without being allowed to
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	CHECK(GetServerClient().mFileSizeMaxMB > 0);
+	GetServerClient().mFileSizeMaxMB = 0;
+	REQUIRE(client.SendFile("File.bin", "", "Content"));
+	REQUIRE(client.SendFrame(kColorA));
+	CHECK(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
+	CHECK(gSaveDialog.mCount == 0);
+	DisconnectClient(client);
+	ServerRunFrames(10);
+	CHECK(GetLogCount("Refused file 'File.bin'") == 1);
+	ServerShutdown();
+}
+
+// A client ignoring the maximum size it received
+void Test_FileSizeMax()
+{
+	const std::string content(1024*1024 + 1, 'x');
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ConnectClient(client);
+	GetServerClient().mFileSizeMaxMB = 1;
+	SendFileAndWait(client, "Max.bin", "", content.substr(1));
+	CHECK(FileRead("Saved.bin").size() == content.size() - 1);
+
+	// 1 more byte. Refused from its header, without waiting for the content
+	REQUIRE(client.SendHeader(Internal::CmdHeader::eCommands::SendFile, static_cast<uint32_t>(Internal::GetCmdSize_SendFile(content.size()))));
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsFree.load(); }));
+	CHECK(gSaveDialog.mCount == 1);
+	CHECK(GetLogCount("Received an invalid command size") == 1);
+	ServerShutdown();
+}
+
+#endif // SERVER_SENDFILE_ENABLED
+
+//=================================================================================================
 // TESTS : Invalid data
 //=================================================================================================
 
@@ -1690,7 +2537,11 @@ void Test_InvalidSize()
 	const std::pair<const char*, Internal::CmdHeader::eCommands> types[] = {
 		{"Texture",		Internal::CmdHeader::eCommands::Texture},		{"Input",		Internal::CmdHeader::eCommands::Input},
 		{"DrawFrame",	Internal::CmdHeader::eCommands::DrawFrame},		{"Background",	Internal::CmdHeader::eCommands::Background},
-		{"Clipboard",	Internal::CmdHeader::eCommands::Clipboard},		{"ClientName",	Internal::CmdHeader::eCommands::ClientName}};
+		{"Clipboard",	Internal::CmdHeader::eCommands::Clipboard},		{"ClientName",	Internal::CmdHeader::eCommands::ClientName},
+	#if SERVER_SENDFILE_ENABLED
+		{"SendFile",	Internal::CmdHeader::eCommands::SendFile},
+	#endif
+	};
 	FolderStartup();
 	ServerStartup();
 	for(const auto& type : types)
@@ -1726,6 +2577,24 @@ void Test_InvalidContent()
 		cmdClipboard.mContentUTF8.SetOff(1024*1024*1024);
 		REQUIRE(client.Send(cmdClipboard));
 	});
+#if SERVER_SENDFILE_ENABLED
+	CheckInvalidCommand("File data outside of the command", "file", [](FakeClient& client)
+	{
+		Internal::CmdSendFile cmdSendFile;
+		Internal::StringCopy(cmdSendFile.mFilename, "File.bin");
+		cmdSendFile.mFileSize = 1024;
+		cmdSendFile.mpFileData.SetOff(sizeof(cmdSendFile.mpFileData));
+		REQUIRE(client.Send(cmdSendFile));
+	});
+	CheckInvalidCommand("File name without an end", "file", [](FakeClient& client)
+	{
+		Internal::CmdSendFile cmdSendFile;
+		memset(cmdSendFile.mFilename, 'A', sizeof(cmdSendFile.mFilename));
+		cmdSendFile.mpFileData.SetOff(sizeof(cmdSendFile.mpFileData));
+		REQUIRE(client.Send(cmdSendFile));
+	});
+	CHECK(gSaveDialog.mCount == 0);
+#endif
 	ServerShutdown();
 }
 
@@ -1966,6 +2835,7 @@ void Test_EndToEndInput()
 	EndToEndShutdown();
 }
 
+#if NETIMGUI_SERVER_CLIPBOARD_ENABLED
 void Test_EndToEndClipboard()
 {
 	EndToEndStartup();
@@ -1975,6 +2845,8 @@ void Test_EndToEndClipboard()
 
 	gClipboard			= "From server \xC3\xA9";
 	gbClipboardUpdated	= true;
+	const ImVec2 areaPos = GetClientAreaPos();
+	MouseClick(ImVec2(areaPos.x + 100.f, areaPos.y + 100.f));
 	CHECK(EndToEndWaitUntil(drawContent, [&](){ return clientText == "From server \xC3\xA9"; }));
 
 	bool bCopied(false);
@@ -1982,6 +2854,41 @@ void Test_EndToEndClipboard()
 	CHECK(EndToEndWaitUntil(drawContent, [&](){ return clientText == "From client \xC3\xA9"; }));
 	EndToEndShutdown();
 }
+#endif
+
+#if SERVER_SENDFILE_ENABLED
+void Test_EndToEndFile()
+{
+	const std::string content(3000001, 'x');
+	EndToEndStartup();
+	CHECK(!NetImgui::SendFile("File.bin", "", content.data(), content.size()));	// Not connected
+	EndToEndConnect();
+	auto drawContent = [](){ DrawWindow("File"); };
+	CHECK(!NetImgui::SendFile(nullptr, "", content.data(), content.size()));
+	CHECK(!NetImgui::SendFile("", "", content.data(), content.size()));
+	CHECK(!NetImgui::SendFile("File.bin", "", nullptr, 1));
+	CHECK(!NetImgui::SendFile("Program.exe", "", content.data(), content.size()));	// Blocked type
+	CHECK(!NetImgui::SendFile("File.bin", "", content.data(), static_cast<size_t>(NETIMGUI_SENDFILE_SIZE_MAX_MB*Internal::kMegabyte) + 1));
+	CHECK(!NetImgui::SendFile(std::string(256, 'A').c_str(), "", content.data(), content.size()));
+
+	CHECK(NetImgui::SendFile("First.bin", nullptr, "First", 5));
+	CHECK(NetImgui::SendFile("Second.bin", "Folder", content.data(), content.size()));
+	CHECK(EndToEndWaitUntil(drawContent, [](){ return gSaveDialog.mCount == 2; }));
+	CHECK(gSaveDialog.mFilename == "Second.bin" && gSaveDialog.mFolder == "Folder");
+	CHECK(FileRead("Saved.bin") == content);
+	CHECK(EndToEndWaitUntil(drawContent, IsFrameIdentical));
+
+	// Disconnecting before everything is sent
+	for(int i(0); i<8; ++i){
+		CHECK(NetImgui::SendFile("Lost.bin", "", content.data(), content.size()));
+	}
+	NetImgui::Disconnect();
+	CHECK(NetImgui::gpClientInfo->mSendFilePending.empty());
+	CHECK(!NetImgui::SendFile("File.bin", "", content.data(), content.size()));
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsFree.load(); }));
+	EndToEndShutdown();
+}
+#endif
 
 void Test_EndToEndBackground()
 {
@@ -2084,6 +2991,7 @@ void Test_SilentConnectionShutdown()
 void Test_ClientEntryReuse()
 {
 	FakeClient clientPrev, client;
+	const std::string clipboard	= NETIMGUI_SERVER_CLIPBOARD_ENABLED ? "Initial" : "";
 	gClipboard			= "Initial";
 	gbClipboardUpdated	= true;
 
@@ -2096,7 +3004,7 @@ void Test_ClientEntryReuse()
 	REQUIRE(ServerWaitUntil([&]()
 	{
 		clientPrev.Update();
-		return	clientPrev.mClipboard == "Initial" && clientPrev.mInput.mMouseWheelVert == 2.f && GetFrameColor() == kColorA_BGRA &&
+		return	clientPrev.mClipboard == clipboard && clientPrev.mInput.mMouseWheelVert == 2.f && GetFrameColor() == kColorA_BGRA &&
 				memcmp(GetServerClient().mBGSettings.mClearColor, &kBackgroundColor, sizeof(kBackgroundColor)) == 0;
 	}));
 
@@ -2108,7 +3016,8 @@ void Test_ClientEntryReuse()
 	DisconnectClient(clientPrev);
 
 	ConnectClient(client);
-	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mClipboard == "Initial" && client.mInputCount > 1; }));
+	CHECK(ServerWaitUntil([&](){ client.Update(); return client.mInputCount > 3; }));
+	CHECK(client.mClipboard.empty());
 	CHECK(client.mInputText.empty());
 	CHECK(client.mInput.mMouseWheelVert == 0.f && client.mInput.mMouseWheelHoriz == 0.f);
 	CHECK(memcmp(GetServerClient().mBGSettings.mClearColor, Internal::CmdBackground().mClearColor, sizeof(kBackgroundColor)) == 0);
@@ -2230,7 +3139,14 @@ const Test kTests[] =
 	{"InputMouse",					Test_InputMouse,					"Mouse position, buttons and wheel are sent to the client", kExit_Success},
 	{"InputKeys",					Test_InputKeys,						"Every key, modifier and gamepad stick is sent as the right one", kExit_Success},
 	{"InputText",					Test_InputText,						"Text of any length is sent in order, without losing any character", kExit_Success},
-	{"Clipboard",					Test_Clipboard,						"Clipboard is shared both ways, and sent to new clients", kExit_Success},
+#if NETIMGUI_SERVER_CLIPBOARD_ENABLED
+	{"Clipboard",					Test_Clipboard,						"Clipboard is shared both ways with the client in use", kExit_Success},
+	{"ClipboardTabs",				Test_ClipboardTabs,					"Clipboard follows the user from a client to another, without losing anything", kExit_Success},
+	{"ClipboardPasteOrder",			Test_ClipboardPasteOrder,			"Clipboard is received before the input pasting it", kExit_Success},
+	{"ClipboardPrivacy",			Test_ClipboardPrivacy,				"Clipboard is only shared with the client in use", kExit_Success},
+#else
+	{"ClipboardDisabled",			Test_ClipboardDisabled,				"Clipboard isn't used when disabled in the build settings", kExit_Success},
+#endif
 	{"Background",					Test_Background,					"Client background is displayed, and follows changes to its texture", kExit_Success},
 	{"ConnectOut",					Test_ConnectOut,					"Connect to a client only on request", kExit_Success},
 	{"ConnectOutAuto",				Test_ConnectOutAuto,				"Connect to a client automatically, even after a disconnect by the user", kExit_Success},
@@ -2243,15 +3159,34 @@ const Test kTests[] =
 	{"MultipleClientsInput",		Test_MultipleClientsInput,			"Only the selected client receives the inputs", kExit_Success},
 	{"ServerFull",					Test_ServerFull,					"Clients over the limit are refused, until there is room for them", kExit_Success},
 	{"ConnectSelection",			Test_ConnectSelection,				"New client is only selected when first, or asking for it", kExit_Success},
+	{"LocalNetwork",				Test_LocalNetwork,					"Addresses of the local network are recognized", kExit_Success},
 	{"LogWindow",					Test_LogWindow,						"Log can be copied, and drops its oldest entries", kExit_Success},
 	{"LogAutoConnect",				Test_LogAutoConnect,				"Repeated failures of auto connect are only logged once", kExit_Success},
 	{"LogServerPort",				Test_LogServerPort,					"Log client configurations using the server port", kExit_Success},
 	{"LogSettings",					Test_LogSettings,					"Log settings that can't be read or saved", kExit_Success},
 	{"WindowClose",					Test_WindowClose,					"Closing a client window disconnects it, after a confirmation", kExit_Success},
 	{"WindowPlacement",				Test_WindowPlacement,				"Main window placement is saved, and always usable", kExit_Success},
+#if NETIMGUI_SERVER_APPROVAL_ENABLED
+	{"Approval",					Test_Approval,						"Unknown clients need to be accepted by the user, once per address", kExit_Success},
+	{"ApprovalWaiting",				Test_ApprovalWaiting,				"Clients waiting for an answer are limited, and never block the others or shutdown", kExit_Success},
+	{"ApprovalConfig",				Test_ApprovalConfig,				"Clients reached with a configuration are accepted without asking", kExit_Success},
+#endif
 	{"MenuSettings",				Test_MenuSettings,					"Settings can be changed or canceled from the menu", kExit_Success},
 	{"MenuClients",					Test_MenuClients,					"Client configurations can be added, edited, used and deleted from the menu", kExit_Success},
 	{"MenuClientsConnected",		Test_MenuClientsConnected,			"Client configuration can still be used, edited and deleted while connected", kExit_Success},
+#if SERVER_SENDFILE_ENABLED
+	{"File",						Test_File,							"Files of a client are saved where the user asked, even when the client is gone", kExit_Success},
+	{"FileCancel",					Test_FileCancel,					"Canceled files are not saved, and user stops being asked after a few", kExit_Success},
+	{"FileFlood",					Test_FileFlood,						"Client sending too many files has the last ones refused", kExit_Success},
+	{"FileUnsafePath",				Test_FileUnsafePath,				"Client can only suggest a safe filename, in a folder of the server", kExit_Success},
+	{"FileReceiveFolder",			Test_FileReceiveFolder,				"Default folder combines the setting and client one, without leaving empty folders", kExit_Success},
+	{"FileRisky",					Test_FileRisky,						"Files that can run something need another confirmation", kExit_Success},
+	{"FileLog",						Test_FileLog,						"Files received and their results are logged", kExit_Success},
+	{"FileBlocked",					Test_FileBlocked,					"Programs and scripts are always refused", kExit_Success},
+	{"FileSizeMax",					Test_FileSizeMax,					"Files bigger than the maximum size of the server are refused", kExit_Success},
+	{"FileLocalNetwork",			Test_FileLocalNetwork,				"Files are refused from outside of the local network", kExit_Success},
+	{"EndToEndFile",				Test_EndToEndFile,					"Client can send files to the server, only while connected", kExit_Success},
+#endif
 	{"InvalidCommand",				Test_InvalidCommand,				"Unexpected commands are ignored, and interrupted ones only affect their client", kExit_Success},
 	{"InvalidHandshake",			Test_InvalidHandshake,				"Invalid connections are closed, without affecting the next ones", kExit_Success},
 	{"InvalidSize",					Test_InvalidSize,					"Client sending a command with an impossible size is disconnected", kExit_Success},
@@ -2259,7 +3194,9 @@ const Test kTests[] =
 	{"InvalidFrame",				Test_InvalidFrame,					"Client sending a corrupted frame is disconnected", kExit_Success},
 	{"EndToEndDisplay",				Test_EndToEndDisplay,				"Server displays exactly what the client has drawn, compressed or not", kExit_Success},
 	{"EndToEndInput",				Test_EndToEndInput,					"Server user can click and type in the client widgets", kExit_Success},
+#if NETIMGUI_SERVER_CLIPBOARD_ENABLED
 	{"EndToEndClipboard",			Test_EndToEndClipboard,				"Clipboard is shared between client and server", kExit_Success},
+#endif
 	{"EndToEndBackground",			Test_EndToEndBackground,			"Client background is displayed by the server", kExit_Success},
 	{"EndToEndConnectOut",			Test_EndToEndConnectOut,			"Server can connect to a waiting client, several times", kExit_Success},
 	{"EndToEndAutoReconnect",		Test_EndToEndAutoReconnect,			"Client is reconnected automatically after closing its tab, while another one stays connected", kExit_Success},

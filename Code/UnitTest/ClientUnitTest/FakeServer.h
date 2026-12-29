@@ -122,6 +122,7 @@ public:
 	std::string					mClipboard;						// Last clipboard content received
 	Internal::CmdBackground		mBackground;					// Last background settings received
 	uint32_t					mBackgroundCount	= 0;		// Number of background settings received
+	uint32_t					mFileCount			= 0;		// Number of files received
 	std::vector<Texture>		mTextures;					// Every texture commands received, oldest first
 	Internal::CmdDrawFrame*		mpFrame				= nullptr;	// Last frame received (uncompressed)
 	uint32_t					mFrameCount			= 0;		// Number of frames received
@@ -159,6 +160,9 @@ private:
 		case Internal::CmdHeader::eCommands::Clipboard:
 			static_cast<Internal::CmdClipboard*>(pCommand)->ToPointers();
 			mClipboard = static_cast<Internal::CmdClipboard*>(pCommand)->mContentUTF8.Get();
+			break;
+		case Internal::CmdHeader::eCommands::SendFile:
+			mFileCount++;
 			break;
 		case Internal::CmdHeader::eCommands::Version:
 		case Internal::CmdHeader::eCommands::Input:

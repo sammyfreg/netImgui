@@ -98,7 +98,81 @@ CmdClipboard* CmdClipboard::Create(const char* clipboard)
 	return nullptr;
 }
 
-bool IsCmdSizeValid(const CmdHeader& header)
+void CmdSendFile::ToOffsets()
+{
+	if( !mpFileData.IsOffset() ){
+		mpFileData.ToOffset();
+	}
+}
+
+CmdSendFile* CmdSendFile::Create(const char* filename, const char* folder, const void* pData, size_t dataSize)
+{
+	folder = folder ? folder : "";
+	if( !filename || filename[0] == 0 || strlen(filename) >= sizeof(mFilename) || strlen(folder) >= sizeof(mFolder) ||
+		(!pData && dataSize > 0) || dataSize > kFileSizeLimitMB*kMegabyte )
+	{
+		return nullptr;
+	}
+
+	const size_t totalSize	= static_cast<size_t>(GetCmdSize_SendFile(dataSize));
+	auto pNewFile			= netImguiSizedNew<CmdSendFile>(totalSize);
+	uint8_t* pFileData		= reinterpret_cast<uint8_t*>(&pNewFile[1]);
+	pNewFile->mSize			= static_cast<uint32_t>(totalSize);
+	pNewFile->mFileSize		= dataSize;
+	pNewFile->mpFileData.SetPtr(pFileData);
+	StringCopy(pNewFile->mFilename, filename);
+	StringCopy(pNewFile->mFolder, folder);
+	if( dataSize > 0 ){
+		memcpy(pFileData, pData, dataSize);
+	}
+	memset(pFileData + dataSize, 0, totalSize - sizeof(CmdSendFile) - dataSize); // Avoid sending uninitialized padding bytes after the data
+	return pNewFile;
+}
+
+bool IsFileBlocked(const char* filename, const uint8_t* pData, uint64_t dataSize)
+{
+	// Same types as the ones blocked by Gmail, with a few close variants
+	static const char* const kExtensions[] = {
+		"ade", "adp", "apk", "appinstaller", "appx", "appxbundle", "bat", "cab", "chm", "cmd", "com", "cpl", "diagcab", "diagcfg", "diagpkg",
+		"dll", "dmg", "ex", "ex_", "exe", "hta", "img", "ins", "iso", "isp", "jar", "jnlp", "js", "jse", "lib", "lnk", "mde", "mjs", "msc",
+		"msi", "msix", "msixbundle", "msp", "mst", "nsh", "pif", "ps1", "psm1", "reg", "scr", "sct", "shb", "sys", "vb", "vbe", "vbs", "vhd",
+		"vhdx", "vxd", "wsc", "wsf", "wsh", "xll"};
+
+	// Find the extension, skipping the characters that Windows ignores at the end ('file.exe. ')
+	size_t end = strlen(filename);
+	while( end > 0 && (filename[end-1] == '.' || filename[end-1] == ' ') ){
+		--end;
+	}
+	size_t start(end);
+	while( start > 0 && filename[start-1] != '.' && filename[start-1] != '/' && filename[start-1] != '\\' ){
+		--start;
+	}
+	char extension[16]	= {};
+	const size_t length	= end - start;
+	if( start > 0 && filename[start-1] == '.' && length < sizeof(extension) )
+	{
+		for(size_t i(0); i < length; ++i){
+			const char character	= filename[start+i];
+			extension[i]			= character >= 'A' && character <= 'Z' ? static_cast<char>(character - 'A' + 'a') : character;
+		}
+		for(const char* blocked : kExtensions){
+			if( strcmp(extension, blocked) == 0 ){
+				return true;
+			}
+		}
+	}
+
+	// Windows program using another extension: starts with 'MZ', and has the position of its 'PE' header at 0x3C
+	if( pData && dataSize >= 0x40 && pData[0] == 'M' && pData[1] == 'Z' )
+	{
+		const uint64_t headerPos =	static_cast<uint64_t>(pData[0x3C])			| (static_cast<uint64_t>(pData[0x3D]) << 8) |
+									(static_cast<uint64_t>(pData[0x3E]) << 16)	| (static_cast<uint64_t>(pData[0x3F]) << 24);
+		return headerPos + 4 <= dataSize && memcmp(&pData[headerPos], "PE\0\0", 4) == 0;
+	}
+	return false;
+}
+
+bool IsCmdSizeValid(const CmdHeader& header, uint64_t fileSizeMax)
 {
 	const uint32_t size = header.mSize;
 	switch( header.mType )
@@ -109,6 +183,7 @@ bool IsCmdSizeValid(const CmdHeader& header)
 	case CmdHeader::eCommands::Texture:		return size >= sizeof(CmdTexture) && size <= kCmdSizeMax_Texture;
 	case CmdHeader::eCommands::DrawFrame:	return size >= sizeof(CmdDrawFrame) && size <= kCmdSizeMax_DrawFrame;
 	case CmdHeader::eCommands::Clipboard:	return size >= sizeof(CmdClipboard) && size <= kCmdSizeMax_Clipboard;
+	case CmdHeader::eCommands::SendFile:	return size >= sizeof(CmdSendFile) && size <= (fileSizeMax > 0 ? GetCmdSize_SendFile(fileSizeMax) : kCmdSizeMax_Ignored);
 	case CmdHeader::eCommands::Version:
 	case CmdHeader::eCommands::Count:		break;
 	}
@@ -138,6 +213,15 @@ bool CmdClipboard::ToPointersChecked()
 	return	mByteSize > 0 &&
 			ToPointerChecked(*this, mContentUTF8, mByteSize) &&
 			mContentUTF8[static_cast<size_t>(mByteSize-1)] == 0;
+}
+
+bool CmdSendFile::ToPointersChecked()
+{
+	// Entire file must be inside the command, and texts null terminated
+	return	mFilename[0] != 0 &&
+			memchr(mFilename, 0, sizeof(mFilename)) != nullptr &&
+			memchr(mFolder, 0, sizeof(mFolder)) != nullptr &&
+			ToPointerChecked(*this, mpFileData, mFileSize);
 }
 
 bool CmdTexture::ToPointersChecked()

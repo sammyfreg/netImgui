@@ -448,6 +448,24 @@ void SendDataTexture(const ImTextureRef& textureRef, void* pData, uint16_t width
 #endif //NETIMGUI_IMGUI_TEXTURES_ENABLED
 
 //=================================================================================================
+bool SendFile(const char* filename, const char* defaultFolder, const void* pData, size_t dataSize)
+//=================================================================================================
+{
+#if NETIMGUI_SENDFILE_ENABLED
+	// Tested before copying the data, but only 'SendFileAdd' can really tell
+	if (!gpClientInfo || !gpClientInfo->IsConnected() || !gpClientInfo->IsFileSizeAccepted(dataSize)) return false;
+
+	if (filename && IsFileBlocked(filename, reinterpret_cast<const uint8_t*>(pData), dataSize)) return false;
+
+	CmdSendFile* pCmdSendFile = CmdSendFile::Create(filename, defaultFolder, pData, dataSize);
+	return pCmdSendFile && gpClientInfo->SendFileAdd(pCmdSendFile);
+#else
+	IM_UNUSED(filename); IM_UNUSED(defaultFolder); IM_UNUSED(pData); IM_UNUSED(dataSize);
+	return false;
+#endif
+}
+
+//=================================================================================================
 static void CopyColor(float (&colorOut)[4], const ImVec4& color)
 //=================================================================================================
 {
@@ -769,15 +787,18 @@ static const KeyPair kKeyPairs[] =
 bool ProcessInputData(Client::ClientInfo& client)
 //=================================================================================================
 {
+	// The Server sends the clipboard before the input using it (paste), and both can be received at any
+	// time by the communication thread. Taking the input first makes sure to never miss its clipboard
+	CmdInput* pCmdInputNew			= client.mPendingInputIn.Release();
+
 	// Update the current clipboard data received from Server
-	CmdClipboard* pCmdClipboardNew = client.mPendingClipboardIn.Release();
+	CmdClipboard* pCmdClipboardNew	= client.mPendingClipboardIn.Release();
 	if( pCmdClipboardNew ){
 		netImguiDeleteSafe(client.mpCmdClipboard);
 		client.mpCmdClipboard = pCmdClipboardNew;
 	}
 
 	// Update the keyboard/mouse/gamepad inputs
-	CmdInput* pCmdInputNew	= client.mPendingInputIn.Release();
 	bool hasNewInput		= pCmdInputNew != nullptr;
 	CmdInput* pCmdInput		= hasNewInput ? pCmdInputNew : client.mpCmdInputPending;
 	ImGuiIO& io				= ImGui::GetIO();

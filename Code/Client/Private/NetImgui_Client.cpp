@@ -265,6 +265,22 @@ void Communications_Outgoing_ClientName(ClientInfo& client)
 }
 
 //=================================================================================================
+// OUTCOM: Send File
+// Send the oldest file waiting to be saved on Server
+//=================================================================================================
+void Communications_Outgoing_SendFile(ClientInfo& client)
+{
+	std::lock_guard<std::mutex> guard(client.mSendFileLock);
+	if( !client.mSendFilePending.empty() ){
+		CmdSendFile* pPendingFile		= client.mSendFilePending.front();
+		client.mSendFilePending.erase(client.mSendFilePending.begin());
+		pPendingFile->ToOffsets();
+		client.mPendingSend.pCommand	= pPendingFile;
+		client.mPendingSend.bAutoFree	= true;
+	}
+}
+
+//=================================================================================================
 // INCOMING COMMUNICATIONS
 // Returns true when some communication happened, letting the main loop know
 // whether it is safe to idle
@@ -290,6 +306,7 @@ bool Communications_Incoming(ClientInfo& client)
 					case CmdHeader::eCommands::DrawFrame:
 					case CmdHeader::eCommands::Background:
 					case CmdHeader::eCommands::ClientName:
+					case CmdHeader::eCommands::SendFile:
 					case CmdHeader::eCommands::Count: break;
 				}
 			}
@@ -338,7 +355,8 @@ bool Communications_Outgoing(ClientInfo& client)
 	//---------------------------------------------------------------------------------------------
 	constexpr CmdHeader::eCommands kCommandsOrder[] = {
 		CmdHeader::eCommands::Texture, CmdHeader::eCommands::Background,
-		CmdHeader::eCommands::Clipboard, CmdHeader::eCommands::ClientName, CmdHeader::eCommands::DrawFrame};
+		CmdHeader::eCommands::Clipboard, CmdHeader::eCommands::ClientName,
+		CmdHeader::eCommands::SendFile, CmdHeader::eCommands::DrawFrame};
 	constexpr uint32_t kCommandCounts = IM_ARRAYSIZE(kCommandsOrder);
 
 	uint32_t Index(0);
@@ -351,6 +369,7 @@ bool Communications_Outgoing(ClientInfo& client)
 			case CmdHeader::eCommands::Background:	Communications_Outgoing_Background(client); break;
 			case CmdHeader::eCommands::Clipboard:	Communications_Outgoing_Clipboard(client); break;
 			case CmdHeader::eCommands::ClientName:	Communications_Outgoing_ClientName(client); break;
+			case CmdHeader::eCommands::SendFile:	Communications_Outgoing_SendFile(client); break;
 			case CmdHeader::eCommands::DrawFrame:	Communications_Outgoing_Frame(client); break;
 			// Commands not sent in main loop, by Client
 			case CmdHeader::eCommands::Input:
@@ -438,6 +457,7 @@ bool Communications_Initialize(ClientInfo& client)
 		client.mFrameIndex					= 0;
 		client.mClientTextureIDNext			= 0;
 		client.mServerForceConnectEnabled	= (cmdVersionRcv.mFlags & static_cast<uint8_t>(CmdVersion::eFlags::ConnectExclusive)) == 0;
+		client.mServerFileSizeMaxMB			= cmdVersionRcv.mFileSizeMaxMB;
 		client.mPendingRcv					= PendingCom();
 		client.mPendingSend					= PendingCom();
 		// Must be last, the main thread starts using the values above as soon as it sees a connection
@@ -514,6 +534,8 @@ void Communications_Loop(void* pClientVoid)
 	if (pSocket){
 		NetImgui::Internal::Network::Disconnect(pSocket);
 	}
+	Network::CommandEndPendingCom(pClient->mPendingSend);	// Command that was in the middle of being sent
+	pClient->SendFileClear();								// Socket is cleared, no other file can be added
 	pClient->mbClientThreadActive	= false;
 }
 
@@ -620,6 +642,36 @@ ClientInfo::~ClientInfo()
 	netImguiDeleteSafe(mpCmdInputPending);
 	netImguiDeleteSafe(mpCmdDrawLast);
 	netImguiDeleteSafe(mpCmdClipboard);
+	SendFileClear();
+}
+
+//=================================================================================================
+// Add a file to the list waiting to be sent to the Server, taking ownership of it.
+// Returns false (and deletes it) when not connected, refused by this Server or too many are already waiting.
+// Note: Connection is tested under the lock, so a file is never sent to the next Server connected
+//=================================================================================================
+bool ClientInfo::SendFileAdd(CmdSendFile* pCmdSendFile)
+{
+	constexpr int kPendingMax = 16;
+	std::lock_guard<std::mutex> guard(mSendFileLock);
+	if( !IsConnected() || !IsFileSizeAccepted(pCmdSendFile->mFileSize) || mSendFilePending.Size >= kPendingMax ){
+		netImguiDelete(pCmdSendFile);
+		return false;
+	}
+	mSendFilePending.push_back(pCmdSendFile);
+	return true;
+}
+
+//=================================================================================================
+// Discard the files not sent yet
+//=================================================================================================
+void ClientInfo::SendFileClear()
+{
+	std::lock_guard<std::mutex> guard(mSendFileLock);
+	for(CmdSendFile* pCmdSendFile : mSendFilePending){
+		netImguiDelete(pCmdSendFile);
+	}
+	mSendFilePending.clear();
 }
 
 //=================================================================================================

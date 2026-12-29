@@ -32,7 +32,7 @@ inline void CommandEndPendingCom(PendingCom& pendingCom);
 // The command is ready to be processed (or has failed) once 'pendingRcv.IsDone()' is true,
 // and 'CommandEndPendingCom' must then be called. To keep the command, set 'bAutoFree' to false.
 // 'cmdHeader' is where the header is received, before knowing the size of the command
-inline void CommandReceive(SocketInfo* pSocket, PendingCom& pendingRcv, CmdHeader& cmdHeader);
+inline void CommandReceive(SocketInfo* pSocket, PendingCom& pendingRcv, CmdHeader& cmdHeader, uint64_t fileSizeMax=0);
 
 // Receive what is available of the handshake of the other side, idling a little when there is
 // nothing. Returns true while there is more to receive, letting the caller decide when to give up.

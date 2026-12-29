@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <string>
 
 namespace NetImguiServer { namespace Config
 {
@@ -114,14 +115,17 @@ protected:
 
 struct Server
 {
-	static uint32_t	sPort;					//!< Port that Server should use for connection. (Note: not really a 'Client' setting, but easier to just bundle the value here for the moment)
-	static float	sRefreshFPSActive;		//!< Refresh rate of active Window
-	static float	sRefreshFPSInactive;	//!< Refresh rate of inactive Window
-	static float	sDPIScaleRatio;			//!< Ratio of DPI scale applied to Font size (helps with high resolution monitor, default 1.0)
-	static bool		sCompressionEnable;		//!< Ask the clients to compress their data before transmission
-	static float	sFontSize;				//!< Font size used for Server UI
-	static int		sWindowPlacement[4];	//!< Main window position and size (x,y,width,height)
-	static bool		sWindowMaximized;
+	static constexpr const char* kFileReceiveFolderDefault = "Received";
+	static uint32_t		sPort;					//!< Port that Server should use for connection. (Note: not really a 'Client' setting, but easier to just bundle the value here for the moment)
+	static float		sRefreshFPSActive;		//!< Refresh rate of active Window
+	static float		sRefreshFPSInactive;	//!< Refresh rate of inactive Window
+	static float		sDPIScaleRatio;			//!< Ratio of DPI scale applied to Font size (helps with high resolution monitor, default 1.0)
+	static bool			sCompressionEnable;		//!< Ask the clients to compress their data before transmission
+	static float		sFontSize;				//!< Font size used for Server UI
+	static int			sWindowPlacement[4];	//!< Main window position and size (x,y,width,height)
+	static bool			sWindowMaximized;
+	static bool			sClipboardShare;		//!< Share the clipboard with the client in use
+	static std::string 	sFileReceiveFolder;		//!< Folder (UTF8) suggested to save files sent by clients. Relative to the Server executable, or absolute
 };
 
 }} // namespace NetImguiServer { namespace Config

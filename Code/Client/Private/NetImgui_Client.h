@@ -79,6 +79,10 @@ struct ClientInfo
 	void								ManagedTextureClear();
 	void								ManagedTextureUpdate(bool bResendAll=false);		// Process Backend ImGui textures
 
+	bool								SendFileAdd(CmdSendFile* pCmdSendFile);
+	inline bool							IsFileSizeAccepted(uint64_t fileSize)const{ return mServerFileSizeMaxMB > 0 && fileSize <= mServerFileSizeMaxMB*kMegabyte; }
+	void								SendFileClear();
+
 	void								ProcessDrawData(const ImDrawData* pDearImguiData, ImGuiMouseCursor mouseCursor);
 
 	// Connection identity helpers (see 'mConnectionEpoch')
@@ -103,6 +107,7 @@ struct ClientInfo
 	// Atomics
 	//---------------------------------------------------------------------------------------------
 	std::mutex							mTextureServerLock;						// Lock to prevent thread contention on the list of texure cmd waiting to be sent to the NetImgui Server
+	std::mutex							mSendFileLock;							// Lock protecting 'mSendFilePending'
 	std::atomic<Network::SocketInfo*>	mpSocketPending				= {nullptr};// Hold socket info until communication is established
 	std::atomic<Network::SocketInfo*>	mpSocketComs				= {nullptr};// Socket used for communications with server
 	std::atomic<Network::SocketInfo*>	mpSocketListen				= {nullptr};// Socket used to wait for communication request from server
@@ -116,6 +121,7 @@ struct ClientInfo
 	char								mName[64]					= {};
 	char								mServerName[64]				= {};		// Name sent by the connected Server (its user and host name)
 	ImVector<CmdTexture*>				mTextureCmdTracked;						// List of texture commands to create textures used by this client (note for large texture count, should be replace with a unordered_map for fast operations)
+	ImVector<CmdSendFile*>				mSendFilePending;						// Files waiting to be sent to Server, oldest first
 	ImVector<ClientTextureID>			mTexturesManagedList;					// Keep a list of managed textures we sent to Server (used to detect Dear ImGui managed textures changes)
 	ExchangePtr<CmdDrawFrame>			mPendingFrameOut;
 	ExchangePtr<CmdBackground>			mPendingBackgroundOut;
@@ -149,9 +155,10 @@ struct ClientInfo
 	uint8_t								mClientCompressionMode		= {eCompressionMode::kUseServerSetting};
 	std::atomic<bool>					mServerCompressionEnabled	= {false};	// If Server would like compression to be enabled (mClientCompressionMode value can override this value)
 	std::atomic<bool>					mServerCompressionSkip		= {false};	// Force ignore compression setting for 1 frame
-	uint8_t								mPADDING[1]					= {};		// Aligns the next member
+	uint8_t								mPADDING0[1]				= {};		// Aligns the next member
 	uint32_t							mClientPortRetry			= NETIMGUI_CLIENT_PORT_RETRY;	// Additional ports 'ConnectFromApp' can try
-	uint8_t								mPADDING2[4]				= {};		// Aligns the next member
+	uint16_t							mServerFileSizeMaxMB		= {0};		// Biggest file accepted by the connected Server, in megabytes. 0 when not accepted (see 'NetImgui::SendFile')
+	uint8_t								mPADDING[sizeof(void*) == 8 ? 2 : 6] = {};	// Aligns the next member, and the struct size (pointers and ImVector are smaller in 32 bits)
 	float								mFontSavedScaling			= {0.f};	// Original Font scaling before our override between NewFrame / EndFrame
 	std::atomic<float>					mFontServerScale			= {1.f};	// Desired Font DPI Scaling by the NetImgui Server
 	std::atomic<float>					mDesiredFps					= {30.f};	// How often we should update the remote drawing. Received from server

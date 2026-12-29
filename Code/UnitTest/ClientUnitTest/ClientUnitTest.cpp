@@ -215,6 +215,41 @@ void Test_Texture()
 	ClientShutdown();
 }
 
+// Files are only sent to a server that supports them, up to the size it accepts
+void Test_File()
+{
+	FakeServer server;
+	ClientStartup();
+	REQUIRE(server.Listen());
+	Connect(server);
+	CHECK(!NetImgui::SendFile("File.bin", "", "Content", 7));
+	NetImgui::Disconnect();
+
+	CHECK(!NetImgui::SendFile("Empty.bin", "", nullptr, 0));
+	server.mVersion.mFileSizeMaxMB = 1;
+	Connect(server);
+	const bool bSent = NetImgui::SendFile("File.bin", "", "Content", 7);
+	CHECK(bSent == (NETIMGUI_SENDFILE_ENABLED != 0));
+	ExchangeFrame(server, "File");
+	CHECK(server.mFileCount == (bSent ? 1u : 0u));
+
+	// Exactly the maximum size of this server, then 1 more byte
+	const std::vector<uint8_t> content(1024*1024 + 1, 0x11);
+	CHECK(NetImgui::SendFile("Max.bin", "", content.data(), content.size() - 1) == bSent);
+	CHECK(!NetImgui::SendFile("TooBig.bin", "", content.data(), content.size()));
+	ExchangeFrame(server, "File");
+	CHECK(server.mFileCount == (bSent ? 2u : 0u));
+	NetImgui::Disconnect();
+
+	// The next server has its own maximum
+	server.mVersion.mFileSizeMaxMB = 2;
+	Connect(server);
+	CHECK(NetImgui::SendFile("Bigger.bin", "", content.data(), content.size()) == bSent);
+	ExchangeFrame(server, "File");
+	CHECK(server.mFileCount == (bSent ? 3u : 0u));
+	ClientShutdown();
+}
+
 //=================================================================================================
 // TESTS : Inputs
 //=================================================================================================
@@ -1028,6 +1063,7 @@ const Test kTests[] =
 	{"Reconnect",					Test_Reconnect,						"Connect again after a disconnect by either side", kExit_Success},
 	{"Frame",						Test_Frame,							"Server receives what was drawn, and only that", kExit_Success},
 	{"Texture",						Test_Texture,						"Create, update and destroy textures, before and after connecting", kExit_Success},
+	{"File",						Test_File,							"Send a file, only to a server accepting them", kExit_Success},
 	{"InputMouse",					Test_InputMouse,					"Mouse position, buttons and wheel are applied", kExit_Success},
 	{"InputReconnect",				Test_InputReconnect,				"Inputs of a previous connection are never applied again", kExit_Success},
 	{"InputKeys",					Test_InputKeys,						"Every key, modifier and gamepad stick is applied to the right one", kExit_Success},
