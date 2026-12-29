@@ -117,6 +117,8 @@ struct Client
 	std::atomic_bool							mbIsFree;							//!< If available to use for a new connected client
 	std::atomic_bool							mbCompressionSkipOncePending;		//!< When we detect invalid previous DrawFrame command, cancel compression for 1 frame, to get good data
 	std::atomic_bool							mbDisconnectPending;				//!< Terminate Client/Server coms
+	const char*									mpInvalidData			= nullptr;	//!< What the client sent that was invalid, when it's the disconnect reason (used by com thread)
+	bool										mbConnectionLost		= false;	//!< If communications failed or were closed by the client (used by com thread)
 	std::chrono::steady_clock::time_point		mConnectedTime;						//!< When the connection was established with this remote client
 	std::chrono::steady_clock::time_point		mLastUpdateTime;					//!< When the client last send a content refresh request
 	std::chrono::steady_clock::time_point		mLastDrawFrame;						//!< When we last receive a new drawframe commant

@@ -757,26 +757,17 @@ void Test_ConnectOutAuto()
 	CHECK(client.AcceptAndHandshake());
 	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
 
-	// Connects again after losing the client
+	// Connects again after losing the client. Delay leaves time to see that it was disconnected
+	Config::Client::SetProperty_ConnectDelay(GetClientConfig().mRuntimeID);
 	DisconnectClient(client);
 	SkipConnectDelay();
 	CHECK(client.AcceptAndHandshake());
 	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
 
-	// After a disconnect by the server user, only checks if the client is still there
-	Config::Client::SetProperty_PortSuspended(GetClientConfig().mRuntimeID, client.mPort, true);
+	// Same after a disconnect by the server user, since the client is still waiting for a connection
+	Config::Client::SetProperty_ConnectDelay(GetClientConfig().mRuntimeID);
 	GetServerClient().mbDisconnectPending = true;
 	CHECK(ServerWaitUntil([&](){ client.Update(); return !client.IsConnected() && GetServerClient().mbIsFree; }));
-	SkipConnectDelay();
-	REQUIRE(client.Accept());
-	CHECK(!client.Receive(client.mServerVersion));
-	CHECK(GetClientConfig().IsPortSuspended(client.mPort));
-
-	// Once it is gone, the client can be connected to again
-	client.CloseConnection();
-	client.StopListening();
-	CHECK(WaitUntil([&](){ SkipConnectDelay(); return !GetClientConfig().IsPortSuspended(client.mPort); }, 10000));
-	REQUIRE(client.Listen());
 	SkipConnectDelay();
 	CHECK(client.AcceptAndHandshake());
 	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
@@ -879,6 +870,7 @@ void Test_ConnectOutSamePort()
 	CHECK(strstr(ServerClient::Get(1).mWindowID, "FakeClient (ConfigName #2)") != nullptr);
 
 	// Losing one doesn't affect the other, and it can connect again
+	Config::Client::SetProperty_ConnectDelay(GetClientConfig().mRuntimeID);
 	client1.CloseConnection();
 	CHECK(ServerWaitUntil([](){ return ServerClient::Get(0).mbIsFree.load(); }));
 	CHECK(ServerClient::Get(1).mbIsConnected);
@@ -887,16 +879,54 @@ void Test_ConnectOutSamePort()
 	CHECK(ServerWaitUntil([](){ return ServerClient::Get(0).mbIsConnected; }));
 	CHECK(strstr(ServerClient::Get(0).mWindowID, "FakeClient (ConfigName #1)") != nullptr);
 
-	// Disconnected by the server user, only checks if this client is still there
-	Config::Client::SetProperty_PortSuspended(GetClientConfig().mRuntimeID, client2.mPort, true);
+	// Same when disconnected by the server user
+	Config::Client::SetProperty_ConnectDelay(GetClientConfig().mRuntimeID);
 	ServerClient::Get(1).mbDisconnectPending = true;
 	CHECK(ServerWaitUntil([&](){ client2.Update(); return !client2.IsConnected() && ServerClient::Get(1).mbIsFree; }));
-	SkipConnectDelay();
-	REQUIRE(client2.Accept());
-	CHECK(!client2.Receive(client2.mServerVersion));
-	CHECK(GetClientConfig().IsPortSuspended(client2.mPort));
 	CHECK(ServerClient::Get(0).mbIsConnected);
+	CHECK(WaitUntil([&](){ SkipConnectDelay(); return client2.AcceptAndHandshake(1000); }, 5000));
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsConnected; }));
 	CHECK(IsConfigStatus(Config::Client::eStatus::Connected));
+	ServerShutdown();
+}
+
+// Several configurations with overlapping ports, and clients on assigned ports and the next ones
+void Test_ConnectOutAlternate()
+{
+	FakeClient client1, client2, client1Next, clientBusy;
+	FolderStartup();
+	ServerStartup();
+	REQUIRE(client1.Listen());
+	client2.mPort		= client1.mPort + 3; // Also one of the next ports of the first configuration
+	client1Next.mPort	= client1.mPort + 1;
+	clientBusy.mPort	= client1.mPort + 2;
+	AddClientConfig(client1.mPort, true);
+	AddClientConfig(client2.mPort, true);
+	Config::Client config1, config2;
+	REQUIRE(Config::Client::GetConfigByIndex(0, config1) && Config::Client::GetConfigByIndex(1, config2));
+	CHECK(client1.AcceptAndHandshake());
+
+	// Never taken by the first configuration, even when it is the only one allowed to connect
+	auto delayConfig2 = [&config2](){ Config::Client::SetProperty_ConnectDelay(config2.mRuntimeID); };
+	delayConfig2();
+	std::this_thread::sleep_for(std::chrono::milliseconds(1200)); // Attempt already started before the delay
+	REQUIRE(client2.Listen());
+	CHECK(!client2.Accept(3500));
+	CHECK(client2.AcceptAndHandshake(8000));
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(0).mbIsConnected && ServerClient::Get(1).mbIsConnected; }));
+	CHECK(ServerClient::Get(0).mClientConfigID == config1.mRuntimeID);
+	CHECK(ServerClient::Get(1).mClientConfigID == config2.mRuntimeID);
+
+	// Client refusing the connection doesn't slow down the detection of others, and stays reported
+	clientBusy.mVersion.mFlags = static_cast<uint8_t>(Internal::CmdVersion::eFlags::IsConnected);
+	REQUIRE(clientBusy.Listen());
+	CHECK(clientBusy.AcceptAndHandshake());
+	client2.StopListening();
+	client2.CloseConnection();
+	REQUIRE(client1Next.Listen());
+	CHECK(client1Next.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsConnected || ServerClient::Get(2).mbIsConnected; }));
+	CHECK(!clientBusy.Accept(3000));
 	ServerShutdown();
 }
 
@@ -1196,25 +1226,53 @@ void Test_ConnectSelection()
 	CHECK(IsOnlyVisibleClient(2));
 
 	// Selected by the server user, from the list of clients
-	ClickClientsMenu({"##TableClient", "Connected", 1, "FakeClient"});
+	ClickClientsMenu({"##TableClients", "##Instances", 1, 1, "FakeClient"});
 	ServerRunFrames(5);
 	CHECK(IsOnlyVisibleClient(1));
 	ServerShutdown();
 }
 
 // Content of the log window, using its copy button
+const std::string& GetLog()
+{
+	ServerRunFrames(3);
+	ClickItem("Log", {"Copy to clipboard"});
+	return gClipboard;
+}
+
+// How many log entries contain this text
+int GetLogCount(const char* text)
+{
+	int count(0);
+	const std::string& log = GetLog();
+	for(size_t pos(log.find(text)); pos != std::string::npos; pos = log.find(text, pos+1)){
+		++count;
+	}
+	return count;
+}
+
 void Test_LogWindow()
 {
 	FakeClient client;
 	FolderStartup();
 	ServerStartup();
+	Internal::StringCopy(client.mVersion.mImguiVerName, "1.2.3");
+	Internal::StringCopy(client.mVersion.mNetImguiVerName, "4.5.6");
 	ConnectClientAt(client, 0);
 	DisconnectClient(client);
 	ServerRunFrames(10);
 	ClickItem("Log", {"Copy to clipboard"});
 	CHECK(gClipboard.find("\tInfo\tWaiting for clients on port") != std::string::npos);
 	CHECK(gClipboard.find("\tInfo\tConnected to client") < gClipboard.find("\tInfo\tDisconnected from client"));
-	CHECK(gClipboard.find("\tInfo\tDisconnected from client") != std::string::npos);
+	CHECK(gClipboard.find("(FakeClient): Requested by the client, using Dear ImGui 1.2.3 and NetImgui 4.5.6\n") != std::string::npos);
+	CHECK(gClipboard.find("(FakeClient): Connection closed by the client, or lost\n") != std::string::npos);
+
+	// Disconnect asked by the server user
+	ConnectClientAt(client, 0);
+	GetServerClient().mbDisconnectPending = true;
+	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsFree.load(); }));
+	ServerRunFrames(10);
+	CHECK(GetLogCount("(FakeClient): Requested by the server user\n") == 1);
 
 	// Failed connection asked by the user
 	AddClientConfig(GetFreePort(), false);
@@ -1240,6 +1298,83 @@ void Test_LogWindow()
 	CHECK(gClipboard.find("\tError\tEntry 0\n") == std::string::npos);
 	CHECK(gClipboard.find("\tError\tEntry 1\n") != std::string::npos);
 	CHECK(gClipboard.find("\tError\tLast\n") != std::string::npos);
+	ServerShutdown();
+}
+
+// Auto connect only reports a failure when it is new, no matter how many times it happens
+void Test_LogAutoConnect()
+{
+	constexpr char kFailure[] = "\tError\tCould not connect to client";
+	FakeClient client;
+	FolderStartup();
+	ServerStartup();
+	ServerRunFrames(10);
+	auto failConnection = [&client]()
+	{
+		REQUIRE(client.Accept(10000));
+		client.CloseConnection();
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		NetImguiServer::UI::Log(NetImguiServer::UI::eLogType::Info, "Separator"); // Never merged with the next entry
+	};
+	REQUIRE(client.Listen());
+	AddClientConfig(client.mPort, true);
+	failConnection();
+	CHECK(GetLogCount(kFailure) == 1);
+	failConnection();
+	CHECK(GetLogCount(kFailure) == 1);
+
+	// New once it was able to connect
+	REQUIRE(client.AcceptAndHandshake(10000));
+	REQUIRE(ServerWaitUntil([](){ return GetServerClient().mbIsConnected; }));
+	DisconnectClient(client);
+	ServerRunFrames(10);
+	CHECK(GetLogCount("(FakeClient): Auto connect with config 'ConfigName', using Dear ImGui") == 1);
+	failConnection();
+	CHECK(ServerWaitUntil([&](){ return GetLogCount(kFailure) == 2; }));
+	ServerShutdown();
+}
+
+// Configuration that can't be used, because it would connect to this server
+void Test_LogServerPort()
+{
+	constexpr char kFailure[] = "\tError\tConfig 'ConfigName' can't be used to connect";
+	FolderStartup();
+	ServerStartup();
+	ServerRunFrames(10);
+	AddClientConfig(Config::Server::sPort, true);
+	CHECK(ServerWaitUntil([&](){ return GetLogCount(kFailure) == 1; }));
+
+	// Only reported once for auto connect, and every time for the user
+	NetImguiServer::UI::Log(NetImguiServer::UI::eLogType::Info, "Separator");
+	std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+	CHECK(GetLogCount(kFailure) == 1);
+	Config::Client::SetProperty_ConnectRequest(GetClientConfig().mRuntimeID, true, false);
+	CHECK(ServerWaitUntil([&](){ return GetLogCount(kFailure) == 2; }));
+	CHECK(!GetClientConfig().IsConnecting());
+	ServerShutdown();
+}
+
+// Settings that can't be read or saved
+void Test_LogSettings()
+{
+	FolderStartup();
+	ServerStartup();
+	ServerRunFrames(10);
+	std::ofstream("netImgui.cfg") << "{ invalid";
+	Config::Client::LoadAll();
+	CHECK(GetLogCount("\tError\tIgnored settings file 'netImgui.cfg'") == 1);
+
+	// Saved in at least 1 file, nothing to report
+	Config::Client::SaveAll();
+	REQUIRE(SetFileAttributesA("netImgui.cfg", FILE_ATTRIBUTE_READONLY));
+	Config::Client::SaveAll();
+	REQUIRE(SetFileAttributesA("netImgui_2.cfg", FILE_ATTRIBUTE_READONLY));
+	Config::Client::SaveAll();
+	CHECK(GetLogCount("\tError\tCould not") == 0);
+
+	REQUIRE(SetFileAttributesA("Shared\\netImgui.cfg", FILE_ATTRIBUTE_READONLY));
+	Config::Client::SaveAll();
+	CHECK(GetLogCount("\tError\tCould not save the settings") == 1);
 	ServerShutdown();
 }
 
@@ -1355,14 +1490,14 @@ void Test_MenuClients()
 	CHECK(FileRead("netImgui.cfg").find("NewConfig") != std::string::npos);
 
 	// Edit, then change our mind
-	ClickClientsMenu({"##TableClient", "ConfigUnconnected", 0, " ... "});
+	ClickClientsMenu({"##TableClients", 0, " ... "});
 	EditText(kWindowEdit, {"Display Name"}, "Canceled");
 	ClickItem(kWindowEdit, {"Cancel"});
 	CHECK(!IsWindowShown(kWindowEdit));
 	CHECK(strcmp(GetClientConfig().mClientName, "NewConfig") == 0);
 
 	// Connect
-	ClickClientsMenu({"##TableClient", "ConfigUnconnected", 0, "Connect"});
+	ClickClientsMenu({"##TableClients", 0, "Connect"});
 	CHECK(client.AcceptAndHandshake());
 	CHECK(ServerWaitUntil([](){ return GetServerClient().mbIsConnected && IsConfigStatus(Config::Client::eStatus::Connected); }));
 	ServerRunFrames(10); // New window takes the focus, closing the menu
@@ -1371,7 +1506,7 @@ void Test_MenuClients()
 	FakeClient client2;
 	client2.mPort = client.mPort + 1;
 	REQUIRE(client2.Listen());
-	ClickClientsMenu({"##TableClient", "ConfigUnconnected", 0, "Connect"});
+	ClickClientsMenu({"##TableClients", 0, "Connect"});
 	CHECK(client2.AcceptAndHandshake());
 	CHECK(ServerWaitUntil([](){ return ServerClient::Get(1).mbIsConnected; }));
 	client2.StopListening();
@@ -1380,29 +1515,84 @@ void Test_MenuClients()
 	CHECK(IsConfigStatus(Config::Client::eStatus::Connected));
 
 	// Disconnect
-	ClickClientsMenu({"##TableClient", "ConfigConnected", 0, "Disconnect"});
+	ClickClientsMenu({"##TableClients", "##Instances", 1, 0, "Disconnect"});
 	CHECK(IsWindowShown(kWindowConfirm));
 	ClickItem(kWindowConfirm, {"Yes"});
 	CHECK(ServerWaitUntil([&](){ client.Update(); return !client.IsConnected() && GetServerClient().mbIsFree; }));
-	CHECK(GetClientConfig().IsPortSuspended(client.mPort));
 	client.StopListening();
 
 	// Automatic connection
 	REQUIRE(!GetClientConfig().mConnectAuto);
-	ClickClientsMenu({"##TableClient", "ConfigUnconnected", 0, "##auto"});
+	ClickClientsMenu({"##TableClients", 0, "##auto"});
 	CHECK(GetClientConfig().mConnectAuto);
-	ClickClientsMenu({"##TableClient", "ConfigUnconnected", 0, "##auto"});
+	ClickClientsMenu({"##TableClients", 0, "##auto"});
 	CHECK(!GetClientConfig().mConnectAuto);
 
 	// Delete
-	ClickClientsMenu({"##TableClient", "ConfigUnconnected", 0, " - "});
+	ClickClientsMenu({"##TableClients", 0, " - "});
 	CHECK(IsWindowShown(kWindowConfirm));
 	ClickItem(kWindowConfirm, {"Cancel"});
 	CHECK(Config::Client::GetConfigCount() == 1);
-	ClickClientsMenu({"##TableClient", "ConfigUnconnected", 0, " - "});
+	ClickClientsMenu({"##TableClients", 0, " - "});
 	ClickItem(kWindowConfirm, {"Yes"});
 	CHECK(Config::Client::GetConfigCount() == 0);
 	CHECK(FileRead("netImgui.cfg").find("NewConfig") == std::string::npos);
+	ServerShutdown();
+}
+
+// Configuration stays available while it is connected to a client
+void Test_MenuClientsConnected()
+{
+	FakeClient client1, client2;
+	FolderStartup();
+	ServerStartup();
+	REQUIRE(client1.Listen());
+	client2.mPort = client1.mPort + 1;
+	REQUIRE(client2.Listen());
+	AddClientConfig(client1.mPort, true);
+
+	// Both must answer at the same time, since the server can reach them in any order
+	std::thread clientThread([&client2](){ CHECK(client2.AcceptAndHandshake()); });
+	CHECK(client1.AcceptAndHandshake());
+	clientThread.join();
+	REQUIRE(ServerWaitUntil([](){ return ServerClient::Get(0).mbIsConnected && ServerClient::Get(1).mbIsConnected; }));
+	ServerRunFrames(10); // New windows take the focus, closing the menu
+	const int index1			= ServerClient::Get(0).mConnectPort == static_cast<int>(client1.mPort) ? 0 : 1;
+	ServerClient& serverClient1	= ServerClient::Get(static_cast<uint32_t>(index1));
+	ServerClient& serverClient2	= ServerClient::Get(static_cast<uint32_t>(1-index1));
+
+	// Disconnected by the user: can ask for this client again, without waiting on the automatic connection
+	ClickClientsMenu({"##TableClients", "##Instances", 1, index1, "Disconnect"});
+	ClickItem("Confirmation##DEL", {"Yes"});
+	CHECK(ServerWaitUntil([&](){ client1.Update(); return !client1.IsConnected() && serverClient1.mbIsFree; }));
+	CHECK(serverClient2.mbIsConnected);
+	ClickClientsMenu({"##TableClients", 0, "Connect"});
+	CHECK(client1.AcceptAndHandshake());
+	CHECK(ServerWaitUntil([&](){ return serverClient1.mbIsConnected; }));
+	ServerRunFrames(10);
+
+	// Configuration modified without affecting the connections, or losing its connection status
+	Config::Client configOld = GetClientConfig();
+	configOld.mConnectStatus = Config::Client::eStatus::Connecting;
+	Config::Client::SetConfig(configOld);
+	CHECK(IsConfigStatus(Config::Client::eStatus::Connected));
+	ClickClientsMenu({"##TableClients", 0, "##auto"});
+	CHECK(!GetClientConfig().mConnectAuto);
+	ClickClientsMenu({"##TableClients", 0, " ... "});
+	EditText("Edit Client Info", {"Display Name"}, "Edited");
+	ClickItem("Edit Client Info", {"Save"});
+	CHECK(strcmp(GetClientConfig().mClientName, "Edited") == 0);
+	CHECK(serverClient1.mbIsConnected && serverClient2.mbIsConnected);
+
+	// Connected clients stay in the list after deleting their configuration
+	ClickClientsMenu({"##TableClients", 0, " - "});
+	ClickItem("Confirmation##DEL", {"Yes"});
+	CHECK(Config::Client::GetConfigCount() == 0);
+	CHECK(serverClient1.mbIsConnected && serverClient2.mbIsConnected);
+	ClickClientsMenu({"##TableClients", "##Instances", 1, index1, "Disconnect"});
+	ClickItem("Confirmation##DEL", {"Yes"});
+	CHECK(ServerWaitUntil([&](){ client1.Update(); return !client1.IsConnected() && serverClient1.mbIsFree; }));
+	CHECK(serverClient2.mbIsConnected);
 	ServerShutdown();
 }
 
@@ -1465,7 +1655,7 @@ void Test_InvalidHandshake()
 // Connect a client sending something invalid: it must be disconnected, without the command being used.
 // Checked before the server main loop is able to use the command, since the result would be unpredictable
 template <typename TSend>
-void CheckInvalidCommand(const char* description, TSend sendCommand)
+void CheckInvalidCommand(const char* description, const char* logReason, TSend sendCommand)
 {
 	FakeClient client;
 	ConnectClient(client);
@@ -1481,6 +1671,16 @@ void CheckInvalidCommand(const char* description, TSend sendCommand)
 	CHECK(bRefused);
 	CHECK(bUnused);
 	DisconnectClient(client);
+
+	// Last entry of the log has the reason
+	ServerRunFrames(10);
+	const std::string& log		= GetLog();
+	const std::string expected	= std::string("(FakeClient): Received an invalid ") + logReason + "\n";
+	const bool bLogged			= log.size() > expected.size() && log.compare(log.size() - expected.size(), expected.size(), expected) == 0;
+	if( !bLogged ){
+		printf("         Problem with log of: %s\n%s", description, log.c_str());
+	}
+	CHECK(bLogged);
 }
 
 // Every type of command, without any content or claiming to be bigger than any valid command.
@@ -1498,7 +1698,7 @@ void Test_InvalidSize()
 		for(uint32_t claimedSize : {static_cast<uint32_t>(sizeof(Internal::CmdHeader)), 0xFFFFFFFFu})
 		{
 			const std::string description = std::string(type.first) + " command of size " + std::to_string(claimedSize);
-			CheckInvalidCommand(description.c_str(), [&](FakeClient& client){ REQUIRE(client.SendHeader(type.second, claimedSize)); });
+			CheckInvalidCommand(description.c_str(), "command size", [&](FakeClient& client){ REQUIRE(client.SendHeader(type.second, claimedSize)); });
 		}
 	}
 	ServerShutdown();
@@ -1509,7 +1709,7 @@ void Test_InvalidContent()
 {
 	FolderStartup();
 	ServerStartup();
-	CheckInvalidCommand("Texture without all of its pixels", [](FakeClient& client)
+	CheckInvalidCommand("Texture without all of its pixels", "texture", [](FakeClient& client)
 	{
 		Internal::CmdTexture cmdTexture;
 		cmdTexture.mTextureClientID	= 1001;
@@ -1519,7 +1719,7 @@ void Test_InvalidContent()
 		cmdTexture.mpTextureData.SetOff(sizeof(cmdTexture.mpTextureData));
 		REQUIRE(client.Send(cmdTexture));
 	});
-	CheckInvalidCommand("Clipboard text outside of the command", [](FakeClient& client)
+	CheckInvalidCommand("Clipboard text outside of the command", "clipboard", [](FakeClient& client)
 	{
 		Internal::CmdClipboard cmdClipboard;
 		cmdClipboard.mByteSize = 8;
@@ -1562,7 +1762,7 @@ void Test_InvalidFrame()
 	ServerStartup();
 	for(const Corruption& corruption : corruptions)
 	{
-		CheckInvalidCommand(corruption.mDescription, [&](FakeClient& client)
+		CheckInvalidCommand(corruption.mDescription, corruption.mbCompressed ? "compressed frame" : "frame", [&](FakeClient& client)
 		{
 			REQUIRE(client.SendFrame(kColorA));
 			REQUIRE(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
@@ -1819,6 +2019,36 @@ void Test_EndToEndConnectOut()
 	EndToEndShutdown();
 }
 
+// Real client whose tab was closed, reconnected automatically while another client stays connected
+// with the same configuration. Client never stops listening, and nothing skips the connection delay
+void Test_EndToEndAutoReconnect()
+{
+	FakeClient clientOther;
+	EndToEndStartup();
+	const uint32_t port		= GetFreePort();
+	auto drawContent		= [](){ DrawWindow("Reconnect"); };
+	auto isConnected		= [](){ return GetServerClient().mbIsConnected && NetImgui::IsConnected(); };
+	ClientCall([port](){ REQUIRE(NetImgui::ConnectFromApp("RealClient", port)); });
+	AddClientConfig(port, true);
+	REQUIRE(EndToEndWaitUntil(drawContent, isConnected));
+
+	clientOther.mPort		= port + 1;
+	REQUIRE(clientOther.Listen());
+	SkipConnectDelay();
+	REQUIRE(clientOther.AcceptAndHandshake());
+	REQUIRE(EndToEndWaitUntil(drawContent, [](){ return ServerClient::Get(1).mbIsConnected; }));
+
+	SelectClient(0);
+	ClickTabClose(0);
+	ClickItem("Confirmation##DEL", {"Yes"});
+	REQUIRE(EndToEndWaitUntil(drawContent, [](){ return GetServerClient().mbIsFree && !NetImgui::IsConnected(); }));
+	CHECK(!EndToEndWaitUntil(drawContent, isConnected, 3000)); // Leaves time to see that it was disconnected
+	CHECK(EndToEndWaitUntil(drawContent, isConnected, 10000));
+	CHECK(GetServerClient().mConnectPort == static_cast<int>(port));
+	CHECK(ServerClient::Get(1).mbIsConnected);
+	EndToEndShutdown();
+}
+
 //=================================================================================================
 // TESTS : Connections, client entries and settings
 //=================================================================================================
@@ -2003,20 +2233,25 @@ const Test kTests[] =
 	{"Clipboard",					Test_Clipboard,						"Clipboard is shared both ways, and sent to new clients", kExit_Success},
 	{"Background",					Test_Background,					"Client background is displayed, and follows changes to its texture", kExit_Success},
 	{"ConnectOut",					Test_ConnectOut,					"Connect to a client only on request", kExit_Success},
-	{"ConnectOutAuto",				Test_ConnectOutAuto,				"Connect to a client automatically, except after a disconnect by the user", kExit_Success},
+	{"ConnectOutAuto",				Test_ConnectOutAuto,				"Connect to a client automatically, even after a disconnect by the user", kExit_Success},
 	{"ConnectOutRefused",			Test_ConnectOutRefused,				"Report why a client refused the connection, and take it over on request", kExit_Success},
 	{"ConnectOutNextPort",			Test_ConnectOutNextPort,			"Find a client using one of the next ports", kExit_Success},
 	{"ConnectOutSamePort",			Test_ConnectOutSamePort,			"Connect to several clients that started with the same port, using 1 configuration", kExit_Success},
+	{"ConnectOutAlternate",			Test_ConnectOutAlternate,			"Each configuration connects to its own port first, without being slowed down by the others", kExit_Success},
 	{"ConnectIPv6",					Test_ConnectIPv6,					"Connect both ways over IPv6, while still accepting IPv4", kExit_Success},
 	{"MultipleClients",				Test_MultipleClients,				"Clients never affect the content of each other", kExit_Success},
 	{"MultipleClientsInput",		Test_MultipleClientsInput,			"Only the selected client receives the inputs", kExit_Success},
 	{"ServerFull",					Test_ServerFull,					"Clients over the limit are refused, until there is room for them", kExit_Success},
 	{"ConnectSelection",			Test_ConnectSelection,				"New client is only selected when first, or asking for it", kExit_Success},
 	{"LogWindow",					Test_LogWindow,						"Log can be copied, and drops its oldest entries", kExit_Success},
+	{"LogAutoConnect",				Test_LogAutoConnect,				"Repeated failures of auto connect are only logged once", kExit_Success},
+	{"LogServerPort",				Test_LogServerPort,					"Log client configurations using the server port", kExit_Success},
+	{"LogSettings",					Test_LogSettings,					"Log settings that can't be read or saved", kExit_Success},
 	{"WindowClose",					Test_WindowClose,					"Closing a client window disconnects it, after a confirmation", kExit_Success},
 	{"WindowPlacement",				Test_WindowPlacement,				"Main window placement is saved, and always usable", kExit_Success},
 	{"MenuSettings",				Test_MenuSettings,					"Settings can be changed or canceled from the menu", kExit_Success},
 	{"MenuClients",					Test_MenuClients,					"Client configurations can be added, edited, used and deleted from the menu", kExit_Success},
+	{"MenuClientsConnected",		Test_MenuClientsConnected,			"Client configuration can still be used, edited and deleted while connected", kExit_Success},
 	{"InvalidCommand",				Test_InvalidCommand,				"Unexpected commands are ignored, and interrupted ones only affect their client", kExit_Success},
 	{"InvalidHandshake",			Test_InvalidHandshake,				"Invalid connections are closed, without affecting the next ones", kExit_Success},
 	{"InvalidSize",					Test_InvalidSize,					"Client sending a command with an impossible size is disconnected", kExit_Success},
@@ -2027,6 +2262,7 @@ const Test kTests[] =
 	{"EndToEndClipboard",			Test_EndToEndClipboard,				"Clipboard is shared between client and server", kExit_Success},
 	{"EndToEndBackground",			Test_EndToEndBackground,			"Client background is displayed by the server", kExit_Success},
 	{"EndToEndConnectOut",			Test_EndToEndConnectOut,			"Server can connect to a waiting client, several times", kExit_Success},
+	{"EndToEndAutoReconnect",		Test_EndToEndAutoReconnect,			"Client is reconnected automatically after closing its tab, while another one stays connected", kExit_Success},
 	{"SilentConnection",			Test_SilentConnection,				"Connection that never answers does not block the other ones", kExit_Success},
 	{"SilentConnectionShutdown",	Test_SilentConnectionShutdown,		"Connection that never answers does not block the shutdown", kExit_Success},
 	{"ClientEntryReuse",			Test_ClientEntryReuse,				"New client gets nothing left from the previous one", kExit_Success},

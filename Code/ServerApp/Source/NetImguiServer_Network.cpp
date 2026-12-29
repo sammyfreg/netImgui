@@ -1,4 +1,47 @@
+//=================================================================================================
+// CONNECTION FLOW
+//
+// A connection can be started by either side. Each way has its own thread, running until shutdown.
+// Both end with the same handshake, and each connected client then gets its own communication thread.
+//
+// 1) Client reaches the Server											(NetworkConnectRequest_Receive)
+//	- Client calls 'NetImgui::ConnectToApp()'
+//	- Server listens on 1 port (8888 by default), and keeps trying to open it when unavailable
+//	- No client configuration is involved
+//
+// 2) Server reaches the Clients										(NetworkConnectRequest_Send)
+//	- Client calls 'NetImgui::ConnectFromApp()' and listens on a port (8889 by default). When already
+//	  taken (by another client for example), it uses the first one available among the next
+//	  'NETIMGUI_CLIENT_PORT_RETRY' ports
+//	- Server looks for them with the client configurations (host name + assigned port). The same
+//	  configuration can connect to several clients, and keeps looking for more once connected
+//	- Every 0.5 second (plus the time taken by the attempts):
+//		- Connect requested by user:	Try the assigned port and all of the next ones
+//		- Auto connect:					Alternate between the assigned port of every configurations,
+//										and the next ports of every configurations. Most clients are
+//										expected on the assigned port, no need to wait on the others
+//	- Ports of a same pass are tried at the same time, 1 thread each (PortAttempt), because Windows
+//	  needs more than 1 second to find that nobody is listening. Results are then processed one by
+//	  one, and gathered per configuration (ConfigAttempt) to report its status
+//	- Ports always skipped:				Already connected to, or used by this Server to listen
+//	- Ports also skipped by auto connect:
+//		- Next port that is the assigned port of another auto connect configuration, on the same host
+//		- Port with a recent failure (PortDelay): 30 seconds when the client refused us, 5 seconds on
+//		  other handshake errors, 10 seconds when the host name takes too long to resolve
+//	- Auto connect also pauses a few seconds on a configuration, after the user asked to connect or
+//	  disconnect 1 of its clients
+//
+// 3) Handshake, used by both											(Communications_InitializeClient)
+//	- Server sends its 'CmdVersion', then waits up to 5 seconds for the one of the client
+//	- Refused when: not a NetImgui client, incompatible version, or client already has a server
+//	- Client that already has a server can be taken over, unless that server blocks it. Never done
+//	  automatically: configuration status becomes 'Available', and user must press its 'Takeover'
+//	  button (ConnectForce). Only the client that was reported is then taken over
+//	- When accepted, 'Communications_ClientExchangeLoop' exchanges commands until disconnection
+//=================================================================================================
 #include "Private/NetImgui_WarningDisableStd.h"
+#include <algorithm>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -118,7 +161,7 @@ void Communications_Incoming_CmdTexture(RemoteClient::Client& Client)
 {
 	auto pCmdTexture				= reinterpret_cast<NetImgui::Internal::CmdTexture*>(Client.mPendingRcv.pCommand);
 	if( !pCmdTexture->ToPointersChecked() ){
-		UI::Log(UI::eLogType::Error, "Received an invalid texture from client '%s:%i'", Client.mConnectHost, Client.mConnectPort);
+		Client.mpInvalidData		= "texture";
 		Client.mPendingRcv.bError	= true;
 		return;
 	}
@@ -158,6 +201,7 @@ void Communications_Incoming_CmdDrawFrame(RemoteClient::Client& Client)
 {
 	auto pCmdDraw					= reinterpret_cast<NetImgui::Internal::CmdDrawFrame*>(Client.mPendingRcv.pCommand);
 	if( !pCmdDraw->ToPointersChecked() ){
+		Client.mpInvalidData		= "frame";
 		Client.mPendingRcv.bError	= true;
 		return;
 	}
@@ -172,6 +216,7 @@ void Communications_Incoming_CmdClipboard(RemoteClient::Client& Client)
 {
 	auto pCmdClipboard				= reinterpret_cast<NetImgui::Internal::CmdClipboard*>(Client.mPendingRcv.pCommand);
 	if( !pCmdClipboard->ToPointersChecked() ){
+		Client.mpInvalidData		= "clipboard";
 		Client.mPendingRcv.bError	= true;
 		return;
 	}
@@ -221,8 +266,14 @@ void Communications_Incoming(RemoteClient::Client& Client)
 			}
 
 			// Reset pending read
-			if( Client.mPendingRcv.IsError() ){
-				Client.mbDisconnectPending = true;
+			if( Client.mPendingRcv.IsError() )
+			{
+				const bool bHeaderDone = Client.mPendingRcv.pCommand == &Client.mCmdHeaderRcv && Client.mPendingRcv.SizeCurrent >= sizeof(CmdHeader);
+				if( bHeaderDone && !IsCmdSizeValid(Client.mCmdHeaderRcv) ){
+					Client.mpInvalidData = "command size";
+				}
+				Client.mbConnectionLost		= Client.mpInvalidData == nullptr;
+				Client.mbDisconnectPending	= true;
 			}
 			NetImgui::Internal::Network::CommandEndPendingCom(Client.mPendingRcv);
 		}
@@ -252,7 +303,8 @@ void Communications_Outgoing(RemoteClient::Client& Client)
 		if( Client.mPendingSend.IsDone() )
 		{
 			if( Client.mPendingSend.IsError() ){
-				Client.mbDisconnectPending = true;
+				Client.mbConnectionLost		= true;
+				Client.mbDisconnectPending	= true;
 			}
 			Client.mStatsDataSent += Client.mPendingSend.pCommand->mSize;
 			NetImgui::Internal::Network::CommandEndPendingCom(Client.mPendingSend);
@@ -309,6 +361,7 @@ void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 {
 	gActiveClientThreadCount++;
 
+	const std::string clientName	= pClient->mInfoName; // Main thread can rename the client later
 	pClient->mbDisconnectPending	= false;
 	pClient->mbIsConnected			= true;
 	while ( !gbShutdown && !pClient->mbDisconnectPending )
@@ -319,7 +372,15 @@ void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 	}
 	ConfigConnectionRemove(*pClient);
 	NetImgui::Internal::Network::Disconnect(pClient->mpSocket);
-	UI::Log(UI::eLogType::Info, "Disconnected from client '%s:%i'", pClient->mConnectHost, pClient->mConnectPort);
+	if( pClient->mpInvalidData ){
+		UI::Log(UI::eLogType::Error, "Disconnected from client '%s:%i' (%s): Received an invalid %s", pClient->mConnectHost, pClient->mConnectPort, clientName.c_str(), pClient->mpInvalidData);
+	}
+	else{
+		UI::Log(UI::eLogType::Info, "Disconnected from client '%s:%i' (%s): %s", pClient->mConnectHost, pClient->mConnectPort, clientName.c_str(),
+			pClient->mbConnectionLost	? "Connection closed by the client, or lost" :
+			gbShutdown					? "Server is closing"
+										: "Requested by the server user");
+	}
 	pClient->Release();
 	gActiveClientThreadCount--;
 }
@@ -430,10 +491,53 @@ bool Communications_InitializeClient(NetImgui::Internal::Network::SocketInfo* pC
 }
 
 //=================================================================================================
+// Last connection error of each port used by auto connect, to only report it again when it changes.
+// Only used by the 'NetworkConnectRequest_Send' thread
+//=================================================================================================
+struct PortError
+{
+	std::string	mHostName;
+	uint32_t	mPort	= 0;
+	std::string	mMessage;
+};
+static std::vector<PortError>	gPortErrors;
+
+static void PortErrorRemove(const char* hostName, uint32_t port)
+{
+	for(size_t i(0); i < gPortErrors.size(); ++i)
+	{
+		if( gPortErrors[i].mPort == port && gPortErrors[i].mHostName == hostName ){
+			gPortErrors.erase(gPortErrors.begin() + static_cast<std::ptrdiff_t>(i));
+			return;
+		}
+	}
+}
+
+// Return true when this error is different from the last one on this port
+static bool PortErrorUpdate(const char* hostName, uint32_t port, const char* message)
+{
+	for(PortError& portError : gPortErrors)
+	{
+		if( portError.mPort == port && portError.mHostName == hostName ){
+			const bool bChanged	= portError.mMessage != message;
+			portError.mMessage	= message;
+			return bChanged;
+		}
+	}
+	PortError portError;
+	portError.mHostName	= hostName;
+	portError.mPort		= port;
+	portError.mMessage	= message;
+	gPortErrors.push_back(portError);
+	return true;
+}
+
+//=================================================================================================
 // New connection Init request.
 // Start new communication thread if handshake sucessfull (returns true)
+// 'pConfig' is the configuration used to reach the client, or null when the client connected to us
 //=================================================================================================
-bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pNewClient, const NetImguiServer::Config::Client* pConfig, bool ConnectForce)
+bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket, RemoteClient::Client* pNewClient, const NetImguiServer::Config::Client* pConfig, bool ConnectForce, bool bUserRequest)
 {
 	char zErrorMsg[128] = {};
 	SetConfigStatus(pNewClient->mClientConfigID, NetImguiServer::Config::Client::eStatus::Connecting);
@@ -444,15 +548,28 @@ bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 		if( pConfig ){
 			ConfigConnectionAdd(*pNewClient, *pConfig);
 		}
-		UI::Log(UI::eLogType::Info, "Connected to client '%s:%i' (%s)", pNewClient->mConnectHost, pNewClient->mConnectPort, pNewClient->mInfoName);
+		char zOrigin[192];
+		if( pConfig ){
+			PortErrorRemove(pConfig->mHostName, static_cast<uint32_t>(pNewClient->mConnectPort));
+			NetImgui::Internal::StringFormat(zOrigin, "%s with config '%s'", bUserRequest ? "Requested by the server user" : "Auto connect", pConfig->mClientName);
+		}
+		else{
+			NetImgui::Internal::StringCopy(zOrigin, "Requested by the client");
+		}
+		UI::Log(UI::eLogType::Info, "Connected to client '%s:%i' (%s): %s, using Dear ImGui %s and NetImgui %s", pNewClient->mConnectHost, pNewClient->mConnectPort,
+			pNewClient->mInfoName, zOrigin, pNewClient->mInfoImguiVerName, pNewClient->mInfoNetImguiVerName);
 		std::thread(Communications_ClientExchangeLoop, pNewClient).detach();
 		return true;
 	}
 	else{
 		NetImgui::Internal::Network::Disconnect(pClientSocket);
 		if (!gbShutdown) {
+			// Auto connect keeps trying, only report what is new
+			const bool bNewError = !pConfig || PortErrorUpdate(pConfig->mHostName, static_cast<uint32_t>(pNewClient->mConnectPort), zErrorMsg);
+			if( bNewError || bUserRequest ){
+				UI::Log(UI::eLogType::Error, "Could not connect to client '%s:%i' (%s)", pNewClient->mConnectHost, pNewClient->mConnectPort, zErrorMsg);
+			}
 			pNewClient->mbIsFree = true;
-			UI::Log(UI::eLogType::Error, "Could not connect to client '%s:%i' (%s)", pNewClient->mConnectHost, pNewClient->mConnectPort, zErrorMsg);
 		}
 	}
 	return false;
@@ -464,6 +581,7 @@ bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 void NetworkConnectRequest_Receive()
 {
 	uint32_t serverPort(0);
+	uint32_t serverPortError(0); // Last port reported as unavailable
 
 	gActiveThreadConnectIn = true;
 	while( !gbShutdown )
@@ -476,11 +594,15 @@ void NetworkConnectRequest_Receive()
 			gListenSocket	= NetImgui::Internal::Network::ListenStart(serverPort);
 			if( gListenSocket.load() == nullptr )
 			{
-				UI::Log(UI::eLogType::Error, "Unable to accept clients on port: %u", serverPort);
+				if( serverPortError != serverPort ){
+					UI::Log(UI::eLogType::Error, "Unable to accept clients on port: %u (Will keep trying)", serverPort);
+				}
+				serverPortError = serverPort;
 				std::this_thread::sleep_for(std::chrono::milliseconds(500)); // Reduce Server listening socket open attempt frequency
 			}
 			else{
 				UI::Log(UI::eLogType::Info, "Waiting for clients on port: %u", serverPort);
+				serverPortError = 0;
 			}
 		}
 
@@ -497,7 +619,7 @@ void NetworkConnectRequest_Receive()
 					newClient.mClientConfigID		= NetImguiServer::Config::Client::kInvalidRuntimeID;
 					newClient.mClientIndex			= freeIndex;
 					NetImguiServer::App::HAL_GetSocketInfo(pClientSocket, newClient.mConnectHost, sizeof(newClient.mConnectHost), newClient.mConnectPort);
-					NetworkConnectionNew(pClientSocket, &newClient, nullptr, false);
+					NetworkConnectionNew(pClientSocket, &newClient, nullptr, false, false);
 				}
 				else{
 					UI::Log(UI::eLogType::Error, "Could not connect to client (Too many connections on server already)");
@@ -513,86 +635,225 @@ void NetworkConnectRequest_Receive()
 }
 
 //=================================================================================================
-// Connection attempt to 1 of the ports a client could be waiting on
+// Ports that auto connect leaves alone for some time, after an unsuccessful attempt. Kept per port to
+// let the other ones be tried without waiting. Only used by the 'NetworkConnectRequest_Send' thread
 //=================================================================================================
-struct PortAttempt
+struct PortDelay
 {
-	std::thread							mThread;
-	uint32_t							mPort		= 0;
-	::Network::SocketInfo*				mpSocket	= nullptr;	// Only valid to use once 'mbDone' is true
-	std::atomic_bool					mbDone		= {false};
-	bool								mbProcessed	= false;
-	bool								mbProbe		= false;	// Only check if there's still a client, without connecting to it
+	std::string								mHostName;
+	uint32_t								mPort	= 0;
+	std::chrono::steady_clock::time_point	mEndTime;
 };
+static std::vector<PortDelay>	gPortDelays;
 
-//=================================================================================================
-// True when another configuration can reach the same client, but the user asked to be disconnected from it
-//=================================================================================================
-bool IsPortSuspendedByOtherConfig(const NetImguiServer::Config::Client& config, uint32_t port)
+static void PortDelayRemove(const char* hostName, uint32_t port)
+{
+	for(size_t i(gPortDelays.size()); i > 0; --i)
+	{
+		const PortDelay& delay = gPortDelays[i-1];
+		if( delay.mPort == port && delay.mHostName == hostName ){
+			gPortDelays.erase(gPortDelays.begin() + static_cast<std::ptrdiff_t>(i-1));
+		}
+	}
+}
+
+static void PortDelayAdd(const char* hostName, uint32_t port, std::chrono::seconds duration)
+{
+	PortDelayRemove(hostName, port);
+	PortDelay delay;
+	delay.mHostName	= hostName;
+	delay.mPort		= port;
+	delay.mEndTime	= std::chrono::steady_clock::now() + duration;
+	gPortDelays.push_back(delay);
+}
+
+static bool IsPortDelayed(const char* hostName, uint32_t port)
+{
+	for(const PortDelay& delay : gPortDelays){
+		if( delay.mPort == port && delay.mHostName == hostName ){
+			return std::chrono::steady_clock::now() < delay.mEndTime;
+		}
+	}
+	return false;
+}
+
+// This port is the one assigned to another configuration, that will connect to it automatically
+static bool IsPortAssignedToOther(const NetImguiServer::Config::Client& config, uint32_t port)
 {
 	NetImguiServer::Config::Client other;
-	for(uint32_t i(0); NetImguiServer::Config::Client::GetConfigByIndex(i, other); ++i)
-	{
-		if( other.mRuntimeID != config.mRuntimeID && other.IsPortSuspended(port) && strcmp(other.mHostName, config.mHostName) == 0 ){
+	for(uint32_t i(0); NetImguiServer::Config::Client::GetConfigByIndex(i, other); ++i){
+		if( other.mRuntimeID != config.mRuntimeID && other.mConnectAuto && other.mHostPort == port && strcmp(other.mHostName, config.mHostName) == 0 ){
 			return true;
 		}
 	}
 	return false;
 }
 
-//=================================================================================================
-// Connect to every clients of this configuration that we are not connected to yet. Clients use one
-// of the next ports when the one they want is taken, so these are also looked at.
-// Every ports are tried at the same time, since Windows takes more than 1 second to refuse a
-// connection, and testing them one after the other would delay the detection of new clients.
-//=================================================================================================
-void NetworkConnectToClientConfig(const NetImguiServer::Config::Client& config, bool bUserRequest, bool bConnectForce)
+static bool IsStatusRefused(NetImguiServer::Config::Client::eStatus status)
 {
 	using eStatus = NetImguiServer::Config::Client::eStatus;
-	constexpr uint32_t kPortCount	= 1 + NETIMGUI_CLIENT_PORT_RETRY;
-	constexpr auto kPortOrderDelay	= std::chrono::milliseconds(50); // Give a chance to lower ports to answer first
-	PortAttempt attempts[kPortCount];
-	uint32_t attemptCount(0);
+	return status == eStatus::Available || status == eStatus::ErrorBusy || status == eStatus::ErrorVer;
+}
 
-	// When taking over a client, only do it on the one that was reported to the user
-	const bool bPortKnown = bConnectForce && config.IsPortInRange(config.mConnectPort);
-	for(uint32_t i(0); i < kPortCount; ++i)
-	{
-		const uint32_t port = config.mHostPort + i;
-		if( port > 0xFFFF || port == NetImguiServer::Config::Server::sPort ||
-			(bPortKnown && port != config.mConnectPort) ||
-			(!bUserRequest && IsPortSuspendedByOtherConfig(config, port)) ||
-			IsPortConnected(config.mHostName, port) ){
-			continue;
+//=================================================================================================
+// Configuration looking for its clients
+//=================================================================================================
+struct ConfigAttempt
+{
+	using eStatus = NetImguiServer::Config::Client::eStatus;
+	NetImguiServer::Config::Client		mConfig;
+	bool								mbUserRequest	= false;
+	bool								mbAnswered		= false;					// Found something on 1 of the ports
+	bool								mbCompleted		= false;					// Not interested in other clients
+	eStatus								mRefusedStatus	= eStatus::Disconnected;	// Why a client refused the connection
+	uint32_t							mRefusedPort	= 0;
+};
+
+//=================================================================================================
+// Connection attempt to 1 of the ports a client could be waiting on
+//=================================================================================================
+struct PortAttempt
+{
+	std::thread							mThread;
+	ConfigAttempt*						mpConfigAttempt	= nullptr;
+	uint32_t							mPort			= 0;
+	::Network::SocketInfo*				mpSocket		= nullptr;	// Only valid to use once 'mbDone' is true
+	bool								mbSlow			= false;	// Same
+	std::atomic_bool					mbDone			= {false};
+	bool								mbProcessed		= false;
+};
+
+//=================================================================================================
+// Something answered on this port, start communicating with it when it's a client accepting us
+//=================================================================================================
+static void NetworkConnectToPort(ConfigAttempt& configAttempt, ::Network::SocketInfo* pSocket, uint32_t port)
+{
+	using eStatus = NetImguiServer::Config::Client::eStatus;
+	const NetImguiServer::Config::Client& config	= configAttempt.mConfig;
+	configAttempt.mbAnswered						= true;
+
+	const uint32_t freeIndex = RemoteClient::Client::GetFreeIndex();
+	if( freeIndex == RemoteClient::Client::kInvalidClient ){
+		const char* zErrorMsg	= "Too many connections on server already";
+		const bool bNewError	= PortErrorUpdate(config.mHostName, port, zErrorMsg);
+		if( bNewError || configAttempt.mbUserRequest ){
+			UI::Log(UI::eLogType::Error, "Could not connect to client '%s:%u' (%s)", config.mHostName, port, zErrorMsg);
 		}
-		PortAttempt& attempt	= attempts[attemptCount++];
-		attempt.mPort			= port;
-		attempt.mbProbe			= !bUserRequest && config.IsPortSuspended(port);
-		attempt.mThread			= std::thread([&attempt, &config]()
+		::Network::Disconnect(pSocket);
+		PortDelayAdd(config.mHostName, port, std::chrono::seconds(5));
+		return;
+	}
+
+	RemoteClient::Client& newClient	= RemoteClient::Client::Get(freeIndex);
+	NetImgui::Internal::StringCopy(newClient.mInfoName, config.mClientName);
+	newClient.mClientConfigID		= config.mRuntimeID;
+	newClient.mConfigClientNumber	= GetFreeConfigClientNumber(config.mRuntimeID);
+	newClient.mClientIndex			= freeIndex;
+	NetImguiServer::App::HAL_GetSocketInfo(pSocket, newClient.mConnectHost, sizeof(newClient.mConnectHost), newClient.mConnectPort);
+	newClient.mConnectPort			= static_cast<int>(port);
+	NetImguiServer::Config::Client::SetProperty_ConnectPort(config.mRuntimeID, port); // Before the status reports a refusal
+	if( NetworkConnectionNew(pSocket, &newClient, &config, config.mConnectForce, configAttempt.mbUserRequest) )
+	{
+		PortDelayRemove(config.mHostName, port);
+		configAttempt.mbCompleted = config.mConnectForce; // Never take over more than 1 client
+		return;
+	}
+
+	// Remember why it was refused, in case there is no other client. One that can be taken over is more useful to report
+	NetImguiServer::Config::Client configUpdated;
+	const bool bFound		= NetImguiServer::Config::Client::GetConfigByID(config.mRuntimeID, configUpdated);
+	const eStatus status	= bFound ? configUpdated.mConnectStatus : eStatus::Disconnected;
+	const bool bRefused		= IsStatusRefused(status);
+	if( bRefused && (configAttempt.mRefusedStatus == eStatus::Disconnected || (configAttempt.mRefusedStatus != eStatus::Available && status == eStatus::Available)) )
+	{
+		configAttempt.mRefusedStatus	= status;
+		configAttempt.mRefusedPort		= port;
+	}
+	PortDelayAdd(config.mHostName, port, std::chrono::seconds(bRefused ? 30 : 5));
+}
+
+//=================================================================================================
+// Connect to every clients waiting on a range of ports of these configurations, that we are not
+// connected to yet. A range of '0 to 0' only looks at the port assigned to each configuration.
+// Ports are tried at the same time, since Windows takes more than 1 second to refuse a connection,
+// and testing them one after the other would delay the detection of new clients.
+//=================================================================================================
+static void NetworkConnectToClients(std::vector<ConfigAttempt>& configAttempts, uint32_t portOffsetFirst, uint32_t portOffsetLast)
+{
+	using eStatus = NetImguiServer::Config::Client::eStatus;
+	constexpr size_t kActiveMax		= 64;								// Limit how many threads are running at once
+	constexpr auto kPortOrderDelay	= std::chrono::milliseconds(50);	// Give a chance to lower ports to answer first
+	constexpr auto kSlowDuration	= std::chrono::milliseconds(2500);	// More than the connection timeouts, host name can't be resolved
+	std::vector<std::unique_ptr<PortAttempt>> attempts;
+
+	//---------------------------------------------------------------------------------------------
+	// Find the ports to look at
+	//---------------------------------------------------------------------------------------------
+	for(ConfigAttempt& configAttempt : configAttempts)
+	{
+		const NetImguiServer::Config::Client& config = configAttempt.mConfig;
+
+		// Keep reporting the last refusal, until its port is looked at again
+		if( IsStatusRefused(config.mConnectStatus) && config.IsPortInRange(config.mConnectPort) ){
+			configAttempt.mRefusedStatus	= config.mConnectStatus;
+			configAttempt.mRefusedPort		= config.mConnectPort;
+		}
+
+		// When taking over a client, only do it on the one that was reported to the user
+		const bool bPortKnown = config.mConnectForce && config.IsPortInRange(config.mConnectPort);
+		for(uint32_t offset(portOffsetFirst); offset <= portOffsetLast; ++offset)
 		{
-			attempt.mpSocket	= ::Network::Connect(config.mHostName, attempt.mPort);
-			attempt.mbDone		= true;
-		});
+			const uint32_t port = config.mHostPort + offset;
+			if( (bPortKnown && port != config.mConnectPort) || (!configAttempt.mbUserRequest && IsPortDelayed(config.mHostName, port)) ){
+				continue;
+			}
+			if( port == configAttempt.mRefusedPort ){
+				configAttempt.mRefusedStatus	= eStatus::Disconnected;
+				configAttempt.mRefusedPort		= 0;
+			}
+
+			// Same port can be used by several configurations, but a client only accepts 1 connection
+			bool bSkip = port > 0xFFFF || port == NetImguiServer::Config::Server::sPort || IsPortConnected(config.mHostName, port);
+			bSkip |= offset > 0 && !configAttempt.mbUserRequest && IsPortAssignedToOther(config, port);
+			for(size_t i(0); !bSkip && i < attempts.size(); ++i){
+				bSkip = attempts[i]->mPort == port && strcmp(attempts[i]->mpConfigAttempt->mConfig.mHostName, config.mHostName) == 0;
+			}
+			if( !bSkip ){
+				attempts.push_back(std::make_unique<PortAttempt>());
+				attempts.back()->mpConfigAttempt	= &configAttempt;
+				attempts.back()->mPort				= port;
+			}
+		}
+		SetConfigStatus(config.mRuntimeID, configAttempt.mRefusedStatus);
 	}
 
 	//---------------------------------------------------------------------------------------------
 	// Process each port as soon as we know if there's a client using it
 	//---------------------------------------------------------------------------------------------
-	const auto startTime	= std::chrono::steady_clock::now();
-	bool bRemaining(attemptCount > 0);
-	bool bAnswered(false);
-	eStatus refusedStatus	= eStatus::Disconnected;
-	uint32_t refusedPort	= 0;
-	while( bRemaining && !gbShutdown )
+	const auto startTime = std::chrono::steady_clock::now();
+	size_t startedCount(0), processedCount(0);
+	while( processedCount < attempts.size() && !gbShutdown )
 	{
-		PortAttempt* pReady	= nullptr;
-		bRemaining			= false;
-		for(uint32_t i(0); i < attemptCount && !pReady; ++i)
+		for(; startedCount < attempts.size() && startedCount - processedCount < kActiveMax; ++startedCount)
 		{
-			const bool bWaitForLower	= bRemaining && std::chrono::steady_clock::now() - startTime < kPortOrderDelay;
-			bRemaining					|= !attempts[i].mbProcessed;
-			if( !bWaitForLower && !attempts[i].mbProcessed && attempts[i].mbDone ){
-				pReady = &attempts[i];
+			PortAttempt* pAttempt	= attempts[startedCount].get();
+			pAttempt->mThread		= std::thread([pAttempt, kSlowDuration]()
+			{
+				const auto connectTime	= std::chrono::steady_clock::now();
+				pAttempt->mpSocket		= ::Network::Connect(pAttempt->mpConfigAttempt->mConfig.mHostName, pAttempt->mPort);
+				pAttempt->mbSlow		= std::chrono::steady_clock::now() - connectTime > kSlowDuration;
+				pAttempt->mbDone		= true;
+			});
+		}
+
+		PortAttempt* pReady	= nullptr;
+		bool bLowerRemaining(false);
+		for(size_t i(0); i < startedCount && !pReady; ++i)
+		{
+			const bool bWaitForLower	= bLowerRemaining && std::chrono::steady_clock::now() - startTime < kPortOrderDelay;
+			bLowerRemaining				|= !attempts[i]->mbProcessed;
+			if( !bWaitForLower && !attempts[i]->mbProcessed && attempts[i]->mbDone ){
+				pReady = attempts[i].get();
 			}
 		}
 
@@ -602,100 +863,107 @@ void NetworkConnectToClientConfig(const NetImguiServer::Config::Client& config, 
 		}
 
 		pReady->mbProcessed = true;
-		// Client disconnected by user: resume auto connection once it stops listening
-		if( pReady->mbProbe )
+		++processedCount;
+		ConfigAttempt& configAttempt = *pReady->mpConfigAttempt;
+		if( !pReady->mpSocket )
 		{
+			// Client is gone, the next one using this port could fail for the same reason
+			PortErrorRemove(configAttempt.mConfig.mHostName, pReady->mPort);
+
+			// Other configurations are waiting on this one, don't let it slow them down every time
+			if( pReady->mbSlow ){
+				PortDelayAdd(configAttempt.mConfig.mHostName, pReady->mPort, std::chrono::seconds(10));
+			}
+		}
+		else if( configAttempt.mbCompleted ){
 			::Network::Disconnect(pReady->mpSocket);
-			if( !pReady->mpSocket ){
-				NetImguiServer::Config::Client::SetProperty_PortSuspended(config.mRuntimeID, pReady->mPort, false);
-			}
-			continue;
 		}
-		if( !pReady->mpSocket ){
-			continue;
-		}
-		bAnswered = true;
-
-		const uint32_t freeIndex = RemoteClient::Client::GetFreeIndex();
-		if( freeIndex == RemoteClient::Client::kInvalidClient ){
-			UI::Log(UI::eLogType::Error, "Could not connect to client (Too many connections on server already)");
-			::Network::Disconnect(pReady->mpSocket);
-			break;
-		}
-
-		RemoteClient::Client& newClient	= RemoteClient::Client::Get(freeIndex);
-		NetImgui::Internal::StringCopy(newClient.mInfoName, config.mClientName);
-		newClient.mClientConfigID		= config.mRuntimeID;
-		newClient.mConfigClientNumber	= GetFreeConfigClientNumber(config.mRuntimeID);
-		newClient.mClientIndex			= freeIndex;
-		NetImguiServer::App::HAL_GetSocketInfo(pReady->mpSocket, newClient.mConnectHost, sizeof(newClient.mConnectHost), newClient.mConnectPort);
-		newClient.mConnectPort			= static_cast<int>(pReady->mPort);
-		NetImguiServer::Config::Client::SetProperty_ConnectPort(config.mRuntimeID, pReady->mPort); // Before the status reports a refusal
-		if( NetworkConnectionNew(pReady->mpSocket, &newClient, &config, bConnectForce) )
-		{
-			if( bConnectForce ){
-				break; // Never take over more than 1 client
-			}
-			continue;
-		}
-
-		// Remember why it was refused, in case there is no other client. One that can be taken over is more useful to report
-		NetImguiServer::Config::Client configUpdated;
-		if( NetImguiServer::Config::Client::GetConfigByID(config.mRuntimeID, configUpdated) )
-		{
-			const eStatus status	= configUpdated.mConnectStatus;
-			const bool bRefused		= status == eStatus::Available || status == eStatus::ErrorBusy || status == eStatus::ErrorVer;
-			if( bRefused && (refusedStatus == eStatus::Disconnected || (refusedStatus != eStatus::Available && status == eStatus::Available)) )
-			{
-				refusedStatus	= status;
-				refusedPort		= pReady->mPort;
-			}
+		else{
+			NetworkConnectToPort(configAttempt, pReady->mpSocket, pReady->mPort);
 		}
 	}
-
-	// Auto connect keeps trying until there is a client, only report the attempts asked by the user
-	if( bUserRequest && !bAnswered && !gbShutdown ){
-		UI::Log(UI::eLogType::Error, "No client waiting for a connection at '%s', ports %u to %u", config.mHostName, config.mHostPort, config.mHostPort + NETIMGUI_CLIENT_PORT_RETRY);
-	}
-	if( refusedPort != 0 ){
-		NetImguiServer::Config::Client::SetProperty_ConnectPort(config.mRuntimeID, refusedPort);
-	}
-	SetConfigStatus(config.mRuntimeID, refusedStatus);
 
 	//---------------------------------------------------------------------------------------------
-	// Release the unused connections
+	// Report the result
 	//---------------------------------------------------------------------------------------------
-	for(uint32_t i(0); i < attemptCount; ++i)
+	for(const ConfigAttempt& configAttempt : configAttempts)
 	{
-		attempts[i].mThread.join();
-		if( !attempts[i].mbProcessed ){
-			::Network::Disconnect(attempts[i].mpSocket);
+		// Auto connect keeps trying until there is a client, only report the attempts asked by the user
+		const NetImguiServer::Config::Client& config = configAttempt.mConfig;
+		if( configAttempt.mbUserRequest && !configAttempt.mbAnswered && !gbShutdown ){
+			UI::Log(UI::eLogType::Error, "No client waiting for a connection at '%s', ports %u to %u", config.mHostName, config.mHostPort, config.mHostPort + NETIMGUI_CLIENT_PORT_RETRY);
+		}
+		if( configAttempt.mRefusedPort != 0 ){
+			NetImguiServer::Config::Client::SetProperty_ConnectPort(config.mRuntimeID, configAttempt.mRefusedPort);
+		}
+		SetConfigStatus(config.mRuntimeID, configAttempt.mRefusedStatus);
+	}
+
+	// Release the unused connections, when interrupted by a shutdown
+	for(size_t i(0); i < startedCount; ++i)
+	{
+		attempts[i]->mThread.join();
+		if( !attempts[i]->mbProcessed ){
+			::Network::Disconnect(attempts[i]->mpSocket);
 		}
 	}
 }
 
 //=================================================================================================
 // Thread trying to reach out new Clients with a connection
+//
+// Clients use one of the next ports when the one they want is taken. Since most of them are expected
+// on the port assigned to their configuration, auto connect alternates between:
+//	- The assigned port of every configurations
+//	- The next ports of every configurations
 //=================================================================================================
 void NetworkConnectRequest_Send()
 {
-	uint64_t loopIndex(0);
-	NetImguiServer::Config::Client clientConfig;
+	bool bNextPorts(false);
+	std::vector<uint32_t> samePortConfigs; // Already reported as unable to connect
 	gActiveThreadConnectOut = true;
 	while( !gbShutdown )
 	{
-		// Find next client configuration to attempt connection to
-		uint64_t configCount	= static_cast<uint64_t>(NetImguiServer::Config::Client::GetConfigCount());
-		uint32_t configIdx		= configCount ? static_cast<uint32_t>(loopIndex++ % configCount) : 0;
-		if( NetImguiServer::Config::Client::GetConfigByIndex(configIdx, clientConfig) && clientConfig.mHostPort != NetImguiServer::Config::Server::sPort )
+		std::vector<uint32_t> samePortConfigsNew;
+		std::vector<ConfigAttempt> userAttempts, autoAttempts;
+		ConfigAttempt configAttempt;
+		NetImguiServer::Config::Client& config = configAttempt.mConfig;
+		for(uint32_t i(0); NetImguiServer::Config::Client::GetConfigByIndex(i, config); ++i)
 		{
-			const bool bUserRequest = clientConfig.IsConnectReady();
-			if( bUserRequest || clientConfig.IsAutoConnectReady() )
-			{
-				NetImguiServer::Config::Client::SetProperty_ConnectRequest(clientConfig.mRuntimeID, false, false);	// Reset the Connection request, we are processing it
-				SetConfigStatus(clientConfig.mRuntimeID, NetImguiServer::Config::Client::eStatus::Disconnected);
-				NetworkConnectToClientConfig(clientConfig, bUserRequest, clientConfig.mConnectForce);
+			configAttempt.mbUserRequest = config.IsConnectReady();
+			if( configAttempt.mbUserRequest ){
+				NetImguiServer::Config::Client::SetProperty_ConnectRequest(config.mRuntimeID, false, false);	// Reset the Connection request, we are processing it
 			}
+
+			// Would end up connecting to ourself
+			if( config.mHostPort == NetImguiServer::Config::Server::sPort )
+			{
+				const bool bReported = std::find(samePortConfigs.begin(), samePortConfigs.end(), config.mRuntimeID) != samePortConfigs.end();
+				if( configAttempt.mbUserRequest || (config.mConnectAuto && !bReported) ){
+					UI::Log(UI::eLogType::Error, "Config '%s' can't be used to connect, its port %u is the one used by this server to wait for clients", config.mClientName, config.mHostPort);
+				}
+				if( configAttempt.mbUserRequest || config.mConnectAuto ){
+					samePortConfigsNew.push_back(config.mRuntimeID);
+				}
+				continue;
+			}
+			if( configAttempt.mbUserRequest ){
+				userAttempts.push_back(configAttempt);
+			}
+			else if( config.IsAutoConnectReady() ){
+				autoAttempts.push_back(configAttempt);
+			}
+		}
+
+		samePortConfigs.swap(samePortConfigsNew);
+
+		// User is waiting on the result, look at every ports right away
+		if( !userAttempts.empty() ){
+			NetworkConnectToClients(userAttempts, 0, NETIMGUI_CLIENT_PORT_RETRY);
+		}
+		if( !autoAttempts.empty() ){
+			NetworkConnectToClients(autoAttempts, bNextPorts ? 1 : 0, bNextPorts ? NETIMGUI_CLIENT_PORT_RETRY : 0);
+			bNextPorts = !bNextPorts;
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(500)); // There's already a wait time in Connect attempt, so no need to sleep for too long here
 	}
@@ -714,6 +982,8 @@ bool Startup()
 
 	gbShutdown					= false;
 	gConfigConnections.clear();
+	gPortDelays.clear();
+	gPortErrors.clear();
 	gActiveClientThreadCount	= 0;
 	std::thread(NetworkConnectRequest_Receive).detach();
 	std::thread(NetworkConnectRequest_Send).detach();

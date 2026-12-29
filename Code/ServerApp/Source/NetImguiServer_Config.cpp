@@ -3,6 +3,7 @@
 #include <fstream>
 #include "NetImguiServer_Config.h"
 #include "NetImguiServer_RemoteClient.h"
+#include "NetImguiServer_UI.h"
 #include <ThirdParty/nlohmann_json/json.hpp>
 
 namespace NetImguiServer { namespace Config
@@ -101,7 +102,6 @@ Client::Client()
 , mConnectAuto(false)
 , mConnectRequest(false)
 , mConnectForce(false)
-, mSuspendedPorts(0)
 , mConnectStatus(eStatus::Disconnected)
 , mConnectPort(0)
 {
@@ -133,13 +133,14 @@ void Client::SetConfig(const Client& config)
 		gConfigList.push_back( NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>());
 	}
 
-	// Update the entry
-	const bool bSameAddress = gConfigList[index]->mHostPort == config.mHostPort && strcmp(gConfigList[index]->mHostName, config.mHostName) == 0;
-	*gConfigList[index] = config;
-	if( !bSameAddress ){
-		gConfigList[index]->mSuspendedPorts = 0; // These clients were at the previous address
-	}
-	gConfigList[index]->mRuntimeID = (config.mRuntimeID == kInvalidRuntimeID ? gRuntimeID++ : config.mRuntimeID);
+	// Update the entry. Connection state could have changed since 'config' was copied, keep the current one
+	const Client previous					= *gConfigList[index];
+	*gConfigList[index]						= config;
+	gConfigList[index]->mConnectRequest		= previous.mConnectRequest;
+	gConfigList[index]->mConnectForce		= previous.mConnectForce;
+	gConfigList[index]->mConnectStatus		= previous.mConnectStatus;
+	gConfigList[index]->mConnectPort		= previous.mConnectPort;
+	gConfigList[index]->mRuntimeID			= (config.mRuntimeID == kInvalidRuntimeID ? gRuntimeID++ : config.mRuntimeID);
 }
 
 //=================================================================================================
@@ -220,8 +221,7 @@ void Client::SetProperty_ConnectAuto(uint32_t configID, bool value)
 	std::lock_guard<std::mutex> guard(gConfigLock);
 	int index = FindClientIndex(configID);
 	if (index != -1){
-		gConfigList[index]->mConnectAuto	= value;
-		gConfigList[index]->mSuspendedPorts	= 0;
+		gConfigList[index]->mConnectAuto = value;
 	}
 }
 
@@ -235,22 +235,17 @@ void Client::SetProperty_ConnectRequest(uint32_t configID, bool value, bool forc
 		gConfigList[index]->mConnectRequest		= value && !force;
 		gConfigList[index]->mConnectForce		= value && force;
 		gConfigList[index]->mConnectLastTime	= std::chrono::steady_clock::now();
-		if (value){
-			gConfigList[index]->mSuspendedPorts = 0;
-		}
 	}
 }
 
 //=================================================================================================
-void Client::SetProperty_PortSuspended(uint32_t configID, uint32_t port, bool value)
+void Client::SetProperty_ConnectDelay(uint32_t configID)
 //=================================================================================================
 {
-	static_assert(NETIMGUI_CLIENT_PORT_RETRY >= 0 && NETIMGUI_CLIENT_PORT_RETRY < 64, "'mSuspendedPorts' only has 1 bit per port");
 	std::lock_guard<std::mutex> guard(gConfigLock);
 	int index = FindClientIndex(configID);
-	if (index != -1 && gConfigList[index]->IsPortInRange(port)){
-		const uint64_t portMask					= 1ull << (port - gConfigList[index]->mHostPort);
-		gConfigList[index]->mSuspendedPorts		= value ? gConfigList[index]->mSuspendedPorts | portMask : gConfigList[index]->mSuspendedPorts & ~portMask;
+	if (index != -1){
+		gConfigList[index]->mConnectLastTime = std::chrono::steady_clock::now();
 	}
 }
 
@@ -287,22 +282,28 @@ void Client::SaveAll()
 	local2ndFileExist.close();
 
 	// Try saving into default config file
-	SaveConfigFile(eConfigType::Local, localIsWritable);
+	bool isSaved = SaveConfigFile(eConfigType::Local, localIsWritable);
 	// And then in 2nd workingdir user file when 1st one is read only
 	if( !localIsWritable || local2ndExist )
 	{
 		std::ofstream local2ndFile(GetConfigFilename(eConfigType::Local2nd));
 		local2ndIsWritable = local2ndFile.is_open();
 		local2ndFile.close();
-		SaveConfigFile(eConfigType::Local2nd, !localIsWritable && local2ndIsWritable);
+		isSaved |= SaveConfigFile(eConfigType::Local2nd, !localIsWritable && local2ndIsWritable);
 	}
 
 	// Finally saved the shared config into user folder
-	SaveConfigFile(eConfigType::Shared, !localIsWritable && !local2ndIsWritable);
+	isSaved |= SaveConfigFile(eConfigType::Shared, !localIsWritable && !local2ndIsWritable);
+
+	// Being unable to write some of the files is expected (read only file, missing shared folder), but not all of them
+	if( !isSaved ){
+		UI::Log(UI::eLogType::Error, "Could not save the settings, unable to write in '%s', '%s' or '%s'",
+			GetConfigFilename(eConfigType::Local), GetConfigFilename(eConfigType::Local2nd), GetConfigFilename(eConfigType::Shared));
+	}
 }
 
 //=================================================================================================
-void Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings)
+bool Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings)
 //=================================================================================================
 {
 	nlohmann::json configRoot;
@@ -341,7 +342,8 @@ void Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings
 	}
 
 	std::ofstream outputFile(GetConfigFilename(configFileType));
-	if (outputFile.is_open()){
+	const bool isOpened = outputFile.is_open();
+	if (isOpened){
 		outputFile << configRoot.dump(4);
 		for (int i(0); clientToSaveCount > 0 && i < gConfigList.size(); ++i)
 		{
@@ -352,6 +354,22 @@ void Client::SaveConfigFile(eConfigType configFileType, bool writeServerSettings
 			}
 		}
 	}
+
+	// Closing the file detects a failure to write its content (disk full, ...)
+	outputFile.close();
+	const bool isSaved = isOpened && !outputFile.fail();
+	if (!isSaved)
+	{
+		// Read only configurations can't have been modified, nothing lost when they are not saved
+		bool isConfigLost(false);
+		for (int i(0); i < gConfigList.size(); ++i){
+			isConfigLost |= gConfigList[i] && gConfigList[i]->mConfigType == configFileType && !gConfigList[i]->mReadOnly;
+		}
+		if (isOpened || isConfigLost){
+			UI::Log(UI::eLogType::Error, "Could not write settings file '%s'", GetConfigFilename(configFileType));
+		}
+	}
+	return isSaved;
 }
 
 //=================================================================================================
@@ -377,6 +395,10 @@ void Client::LoadConfigFile(eConfigType configFileType)
 
 	configRoot = nlohmann::json::parse(inputFile, nullptr, false);
 	inputFile.close();
+	if (configRoot.is_discarded()){
+		UI::Log(UI::eLogType::Error, "Ignored settings file '%s', its content is invalid and will be replaced the next time settings are saved", filename);
+		return;
+	}
 
 	std::ofstream outputFile(filename, std::ios_base::app);
 	bool isWritable = outputFile.is_open() && !outputFile.eof();

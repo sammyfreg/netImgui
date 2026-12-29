@@ -54,7 +54,8 @@ void Client::ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame* pFrameData)
 			netImguiDeleteSafe( pFrameData );
 			pFrameData = pUncompressedFrame;
 			if( !pFrameData ){
-				mbDisconnectPending = true; // Invalid compressed data
+				mpInvalidData		= "compressed frame";
+				mbDisconnectPending = true;
 			}
 		}
 		// Missing previous frame data
@@ -68,6 +69,7 @@ void Client::ReceiveDrawFrame(NetImgui::Internal::CmdDrawFrame* pFrameData)
 
 	// Draws pointing outside of their buffers
 	if( pFrameData && !pFrameData->IsDrawsValid() ){
+		mpInvalidData		= "frame";
 		mbDisconnectPending = true;
 		netImguiDeleteSafe( pFrameData );
 	}
@@ -241,6 +243,8 @@ void Client::Initialize()
 	mStatsDataRcvdPrev		= 0;
 	mStatsDataSentPrev		= 0;
 	mbIsReleased			= false;
+	mpInvalidData			= nullptr;
+	mbConnectionLost		= false;
 	mStatsTime				= std::chrono::steady_clock::now();
 	mBGSettings				= NetImgui::Internal::CmdBackground();	// Assign background default value, until we receive first update from client
 	mPendingRcv				= NetImgui::Internal::PendingCom();

@@ -30,8 +30,11 @@ static const ImVec4		kColorBGClear							= ImVec4(0.8f,0.8f,0.8f, 1.f);	// Backg
 static const ImVec4		kColorBGTint							= ImVec4(1.f, 1.f, 1.f, 1.f);	// Tint applied to the main server window bg logo
 static const ImVec4			kColorTitle							= ImVec4(0.3f,1.0f,0.3f,1.f);	// Various Server title content color
 static const ImVec4			kColorContent						= ImVec4(0.7f,0.75f,0.7f,1.f);	// Various Server text content color
+static const ImVec4			kColorLogText						= ImVec4(1.0f,1.0f,1.0f,1.f);	// Log window text color
 static const ImVec4			kColorError							= ImVec4(1.0f,0.4f,0.4f,1.f);	// Log errors color
-static ImGuiID				gMainDockID							= 0;
+static const ImVec4			kColorConfig						= ImVec4(0.5f,0.8f,1.0f,1.f);	// Clients list, configurations color
+static const ImVec4			kColorConnection					= ImVec4(0.7f,1.0f,0.25f,1.f);	// Clients list, connected clients color
+static ImGuiID				gMainDockID						= 0;
 static float				gDisplayFPS							= 30.f;
 static auto					gLastUIUpdate						= std::chrono::steady_clock::now();
 static App::ServerTexture*	gpBackgroundTexture;
@@ -188,13 +191,17 @@ void Popup_ConfirmDisconnect()
 		if (BeginCenteredPopup("Confirmation##DEL", &pendingDisconnectOpen))
 		{
 			ImGui::NewLine();
-			ImGui::TextUnformatted("Are you certain you want to disconnect\nfrom this client configuration ?");
+			ImGui::TextUnformatted("Are you certain you want to disconnect\nfrom this client ?");
 			ImGui::SetNextItemWidth(-1.0f);
 
 			if (ImGui::BeginListBox("##", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 2.f)))
 			{
 				ImGui::TextUnformatted(client.mInfoName);
 				ImGui::EndListBox();
+			}
+			NetImguiServer::Config::Client config;
+			if( NetImguiServer::Config::Client::GetConfigByID(client.mClientConfigID, config) && config.mConnectAuto ){
+				ImGui::TextColored(kColorContent, "'Auto' is enabled on configuration '%s'.\nThis client will be connected again if it is still waiting for a server.", config.mClientName);
 			}
 
 			ImGui::NewLine();
@@ -210,7 +217,7 @@ void Popup_ConfirmDisconnect()
 			{
 				client.mbDisconnectPending	= true;
 				pendingDisconnectOpen		= false;
-				NetImguiServer::Config::Client::SetProperty_PortSuspended(client.mClientConfigID, static_cast<uint32_t>(client.mConnectPort), true);
+				NetImguiServer::Config::Client::SetProperty_ConnectDelay(client.mClientConfigID); // Auto connect would otherwise be able to reconnect right away
 			}
 			ImGui::EndPopup();
 		}
@@ -554,13 +561,13 @@ void DrawImguiContent_Log()
 		{
 			ImGui::BeginChild("Information", ImVec2(0.f, 0.f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
 			ImGui::TextColored(kColorTitle, "%s", "Purpose:");
-			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
+			ImGui::PushStyleColor(ImGuiCol_Text, kColorLogText);
 			ImGui::TextWrapped("This 'NetImgui Server' application allows connection to clients running with the 'NetImGui Library.");
 			ImGui::PopStyleColor();
 			ImGui::NewLine();
 
 			ImGui::TextColored(kColorTitle, "%s", "Instructions:");
-			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
+			ImGui::PushStyleColor(ImGuiCol_Text, kColorLogText);
 			ImGui::TextWrapped("There are 2 ways of establishing a connection between this Server and a Client.");
 			ImGui::TextWrapped(" (A) The client can connect directly to this server, using 'NetImgui::ConnectToApp(...)' on port %i", NetImguiServer::Config::Server::sPort);
 			ImGui::TextWrapped(" (B) The client can wait for a Server connection using 'NetImgui::ConnectFrom(...)' and adding the Client configuration on the Server.");
@@ -568,7 +575,7 @@ void DrawImguiContent_Log()
 			ImGui::NewLine();
 
 			ImGui::TextColored(kColorTitle, "%s", "Note:");
-			ImGui::PushStyleColor(ImGuiCol_Text, kColorContent);
+			ImGui::PushStyleColor(ImGuiCol_Text, kColorLogText);
 			ImGui::TextWrapped("'Multiple clients can be connected to this server. Each client window can be undocked and moved around independently.");
 			ImGui::PopStyleColor();
 			ImGui::EndChild();
@@ -583,16 +590,19 @@ void DrawImguiContent_Log()
 			}
 			ImGui::SetClipboardText(text.c_str());
 		}
+		ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(1.f, 1.f, 1.f, 0.14f)); // Fully transparent by default, other rows use 'TableRowBgAlt'
 		if (ImGui::BeginTable("LogEntries", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY))
 		{
 			ImGui::TableSetupScrollFreeze(0, 1); // Keep headers visible
 			ImGui::TableSetupColumn("Time",		ImGuiTableColumnFlags_WidthFixed);
 			ImGui::TableSetupColumn("Type",		ImGuiTableColumnFlags_WidthFixed);
 			ImGui::TableSetupColumn("Message",	ImGuiTableColumnFlags_WidthStretch);
+			ImGui::PushStyleColor(ImGuiCol_Text, kColorTitle);
 			ImGui::TableHeadersRow();
+			ImGui::PopStyleColor();
 			for(const LogEntry& entry : gLogEntries)
 			{
-				ImGui::PushStyleColor(ImGuiCol_Text, entry.mType == "Error" ? kColorError : kColorContent);
+				ImGui::PushStyleColor(ImGuiCol_Text, entry.mType == "Error" ? kColorError : kColorLogText);
 				ImGui::TableNextColumn(); ImGui::TextUnformatted(entry.mTime.c_str());
 				ImGui::TableNextColumn(); ImGui::TextUnformatted(entry.mType.c_str());
 				ImGui::TableNextColumn(); ImGui::TextWrapped("%s", entry.mMessage.c_str());
@@ -604,7 +614,7 @@ void DrawImguiContent_Log()
 			}
 			ImGui::EndTable();
 		}
-		ImGui::PopStyleColor();
+		ImGui::PopStyleColor(2);
 	}
 	ImGui::End();
 }
@@ -758,191 +768,202 @@ void DrawImguiContent_Clients()
 }
 
 //=================================================================================================
-// Main Menu client table entry detail (1 line in clients table)
+// Colored circle at the start of a clients table line
 //=================================================================================================
-void DrawImguiContent_MainMenu_Clients_Entry(RemoteClient::Client* pClient, NetImguiServer::Config::Client* pClientConfig)
+void DrawImguiContent_MainMenu_Clients_Status(const ImVec4& color)
+{
+	ImGui::PushStyleColor(ImGuiCol_CheckMark, color);
+	ImGui::RadioButton("##Connected", true);
+	ImGui::PopStyleColor();
+	ImGui::SameLine();
+}
+
+//=================================================================================================
+// Main Menu client table entry detail, for a client configuration (1 line in its table)
+// Always available, no matter how many clients are currently connected with it
+//=================================================================================================
+void DrawImguiContent_MainMenu_Clients_Config(NetImguiServer::Config::Client& config)
+{
+	using eStatus = NetImguiServer::Config::Client::eStatus;
+	ImGui::TableNextRow();
+	ImGui::TableSetColumnIndex(0);
+
+	// Name / Status
+	const eStatus status	= config.mConnectStatus;
+	const ImVec4 colorStatus= status == eStatus::ErrorVer	? ImVec4(1.f, 0.7f, 0.25f, 1.f)
+							: status == eStatus::ErrorBusy	? ImVec4(1.f, 0.7f, 0.25f, 1.f)
+							: status == eStatus::Available	? ImVec4(1.f, 0.9f, 0.1f, 1.f)
+							: ImVec4(0.0f, 0.0f, 0.0f, 0.f);
+	ImGui::BeginDisabled(config.IsReadOnly());
+	DrawImguiContent_MainMenu_Clients_Status(colorStatus);
+	ImGui::TextColored(kColorConfig, "%s", config.mClientName);
+	ImGui::TableNextColumn();
+
+	// Hostname info IP/Port
+	ImGui::TextColored(kColorConfig, "%s : %u", config.mHostName, config.mHostPort);
+	ImGui::TableNextColumn();
+
+	// AutoConnect
+	if (ImGui::Checkbox("##auto", &config.mConnectAuto)) {
+		NetImguiServer::Config::Client::SetProperty_ConnectAuto(config.mRuntimeID, config.mConnectAuto);
+		NetImguiServer::Config::Client::SaveAll();
+	}
+	if( ImGui::IsItemHovered() ){
+		ImGui::SetTooltip("Toggle auto connection attempt on this client");
+	}
+	ImGui::TableNextColumn();
+
+	// Delete / Edit
+	if (ImGui::Button(" - ") )
+	{
+		gPopup_ConfirmDelete_ConfigIdx = config.mRuntimeID;
+	}
+	ImGui::SameLine();
+	if ( ImGui::Button(" ... ") && !gPopup_ClientConfig_pConfig ) // Only 1 config edit at a time, otherwise need to handle properly to avoid mem leak
+	{
+		gPopup_ClientConfig_pConfig	= NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>(config);
+	}
+	ImGui::TableNextColumn();
+	ImGui::EndDisabled();
+
+	// Connection
+	const float kButtonWidth = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), 500.f, 0.f, " Disconnect ").x;
+	if( config.IsConnecting() )
+	{
+		ImGui::TextUnformatted("(Connecting)");
+	}
+	else if( config.IsTransient() )
+	{
+		ImGui::TextUnformatted("(Request)");
+	}
+	else if( status == eStatus::Disconnected || status == eStatus::Connected )
+	{
+		if( ImGui::Button("Connect", ImVec2(kButtonWidth, 0)) ){
+			NetImguiServer::Config::Client::SetProperty_ConnectRequest(config.mRuntimeID, true, false);
+		}
+		if( config.IsConnected() ){
+			ImGui::SetItemTooltip("Look for other clients using the same port or the next ones");
+		}
+	}
+	else if( status == eStatus::Available )
+	{
+		if( ImGui::Button("Takeover", ImVec2(kButtonWidth, 0)) ){
+			NetImguiServer::Config::Client::SetProperty_ConnectRequest(config.mRuntimeID, true, true);
+		}
+		ImGui::SetItemTooltip("Client already connected to another NetImguiServer, disconnect it and force connect this Server");
+	}
+	else if( status == eStatus::ErrorBusy )
+	{
+		ImGui::TextUnformatted("(In Use)");
+		ImGui::SetItemTooltip("Client already connected to another NetImguiServer and doesn't allow taking over the connection");
+	}
+	else if( status == eStatus::ErrorVer )
+	{
+		ImGui::TextUnformatted("(Version)");
+		ImGui::SetItemTooltip("Client is using a different network protocol than this NetImguiServer. Update the client code to match the Server.");
+	}
+}
+
+//=================================================================================================
+// Main Menu client table entry detail, for a connected client (1 line in its table)
+// Same content no matter which side started the connection, nothing can be edited
+//=================================================================================================
+void DrawImguiContent_MainMenu_Clients_Connection(RemoteClient::Client& client)
 {
 	ImGui::TableNextRow();
 	ImGui::TableSetColumnIndex(0);
 
 	// Name / Status
-	auto ConfigStatus	= pClientConfig ? pClientConfig->mConnectStatus : NetImguiServer::Config::Client::eStatus::Disconnected;
-	ImVec4 StatusColor	= pClient && pClient->mbIsConnected ? ImVec4(0.7f, 1.f, 0.25f, 1.f)
-						: ConfigStatus == NetImguiServer::Config::Client::eStatus::ErrorVer ? ImVec4(1.f, 0.7f, 0.25f, 1.f)
-						: ConfigStatus == NetImguiServer::Config::Client::eStatus::ErrorBusy ? ImVec4(1.f, 0.7f, 0.25f, 1.f)
-						: ConfigStatus == NetImguiServer::Config::Client::eStatus::Available ? ImVec4(1.f, 0.9f, 0.1f, 1.f)
-						: ImVec4(0.0f, 0.0f, 0.0f, 0.f);
-	ImGui::PushStyleColor(ImGuiCol_CheckMark, StatusColor);
-	ImGui::BeginDisabled(pClientConfig && pClientConfig->IsReadOnly());
-	ImGui::RadioButton("##Connected", true);
-	ImGui::PopStyleColor();
-	if( pClient && pClient->mbIsConnected ){
-		bool selected(false);
-		ImGui::SameLine();
-		if (ImGui::Selectable(pClient->mInfoName, &selected, ImGuiSelectableFlags_NoAutoClosePopups/* | ImGuiSelectableFlags_SpanAllColumns*/)) {
-			ImGui::SetWindowCollapsed(pClient->mWindowID, false);
-			ImGui::SetWindowFocus(pClient->mWindowID);
-		}
-		ClientInfoTooltip(*pClient);
+	bool selected(false);
+	DrawImguiContent_MainMenu_Clients_Status(kColorConnection);
+	ImGui::PushStyleColor(ImGuiCol_Text, kColorConnection);
+	if (ImGui::Selectable(client.mInfoName, &selected, ImGuiSelectableFlags_NoAutoClosePopups/* | ImGuiSelectableFlags_SpanAllColumns*/)) {
+		ImGui::SetWindowCollapsed(client.mWindowID, false);
+		ImGui::SetWindowFocus(client.mWindowID);
 	}
+	ImGui::PopStyleColor(); // Not applied to the tooltip
+	ClientInfoTooltip(client);
 
+	// Note: Configuration can be deleted while still connected to its clients
+	NetImguiServer::Config::Client config;
 	ImGui::SameLine();
-	if( pClient && pClientConfig ){
-		ImGui::Text("(%s #%u)", pClientConfig->mClientName, pClient->mConfigClientNumber);
+	if( NetImguiServer::Config::Client::GetConfigByID(client.mClientConfigID, config) ){
+		ImGui::TextColored(kColorConnection, "(%s #%u)", config.mClientName, client.mConfigClientNumber);
 	}
 	else{
-		ImGui::Text("(%s)", pClientConfig ? pClientConfig->mClientName : "No Config");
+		ImGui::TextColored(kColorConnection, "(No Config)");
 	}
 	ImGui::TableNextColumn();
 
-	// Hostname info IP/Port
-	ImGui::Text("%s : %i", pClientConfig ? pClientConfig->mHostName : pClient ? pClient->mConnectHost : "", pClient ? pClient->mConnectPort : pClientConfig ? static_cast<int>(pClientConfig->mHostPort) : 0);
-	if( ImGui::IsItemHovered() && pClient ){
-		ImGui::SetTooltip("Communications assigned port: %i", pClient->mConnectPort );
+	// Hostname info IP/Port (configuration could have been modified since the connection)
+	ImGui::TextColored(kColorConnection, "%s : %i", client.mConnectHost, client.mConnectPort);
+	if( ImGui::IsItemHovered() ){
+		ImGui::SetTooltip("Communications assigned port: %i", client.mConnectPort);
 	}
-	ImGui::TableNextColumn();
 
-	// Config: AutoConnect
-	if( pClientConfig )
-	{
-		if (ImGui::Checkbox("##auto", &pClientConfig->mConnectAuto)) {
-			NetImguiServer::Config::Client::SetProperty_ConnectAuto(pClientConfig->mRuntimeID, pClientConfig->mConnectAuto);
-			NetImguiServer::Config::Client::SaveAll();
-		}
-		if( ImGui::IsItemHovered() ){
-			ImGui::SetTooltip("Toggle auto connection attempt on this client");
-		}
-
-		ImGui::TableNextColumn();
-
-		if (ImGui::Button(" - ") )
-		{
-			gPopup_ConfirmDelete_ConfigIdx = pClientConfig->mRuntimeID;
-		}
-		ImGui::SameLine();
-		if ( ImGui::Button(" ... ") && !gPopup_ClientConfig_pConfig ) // Only 1 config edit at a time, otherwise need to handle properly to avoid mem leak
-		{
-			gPopup_ClientConfig_pConfig	= NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>(*pClientConfig);
-		}
-		ImGui::TableNextColumn();
-	}
-	else
-	{
-		ImGui::TableNextColumn();
-		ImGui::TableNextColumn();
-	}
-	ImGui::EndDisabled();
-
-	// Config: Connection
-	float kButtonWidth = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), 500.f, 0.f, " Disconnect ").x;
-	if( pClient && !pClient->mbDisconnectPending && ImGui::Button("Disconnect", ImVec2(kButtonWidth, 0)) )
-	{
-		gPopup_ConfirmDisconnect_ClientIdx = pClient->mClientIndex;
-	}
-	else if( pClientConfig )
-	{
-		if( !pClient && pClientConfig->IsConnecting() )
-		{
-			ImGui::SetNextItemWidth(kButtonWidth);
-			ImGui::TextUnformatted("(Connecting)");
-		}
-		else if( pClientConfig->IsTransient() ){
-			ImGui::SetNextItemWidth(kButtonWidth);
-			ImGui::TextUnformatted("(Request)");
-		}
-		else if( !pClient )
-		{
-			if( ConfigStatus ==	NetImguiServer::Config::Client::eStatus::Disconnected || pClientConfig->IsConnected() )
-			{
-				if( ImGui::Button("Connect", ImVec2(kButtonWidth,0 )) ){
-					NetImguiServer::Config::Client::SetProperty_ConnectRequest(pClientConfig->mRuntimeID, true, false);
-				}
-				if( pClientConfig->IsConnected() ){
-					ImGui::SetItemTooltip("Look for other clients using the next ports");
-				}
-			}
-			else if( ConfigStatus == NetImguiServer::Config::Client::eStatus::Available )
-			{
-				if( ImGui::Button("Takeover", ImVec2(kButtonWidth,0 )) ){
-					NetImguiServer::Config::Client::SetProperty_ConnectRequest(pClientConfig->mRuntimeID, true, true);
-				}
-				ImGui::SetItemTooltip("Client already connected to another NetImguiServer, disconnect it and force connect this Server");
-			}
-			else if( ConfigStatus == NetImguiServer::Config::Client::eStatus::ErrorBusy )
-			{
-				ImGui::SetNextItemWidth(kButtonWidth);
-				ImGui::TextUnformatted("(In Use)");
-				ImGui::SetItemTooltip("Client already connected to another NetImguiServer and doesn't allow taking over the connection");
-			}
-			else if( ConfigStatus == NetImguiServer::Config::Client::eStatus::ErrorVer )
-			{
-				ImGui::SetNextItemWidth(kButtonWidth);
-				ImGui::TextUnformatted("(Version)");
-				ImGui::SetItemTooltip("Client is using a different network protocol than this NetImguiServer. Update the client code to match the Server.");
-			}
-		}
+	// Connection (columns in between are only used by the configurations)
+	ImGui::TableSetColumnIndex(4);
+	const float kButtonWidth = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), 500.f, 0.f, " Disconnect ").x;
+	if( !client.mbDisconnectPending && ImGui::Button("Disconnect", ImVec2(kButtonWidth, 0)) ){
+		gPopup_ConfirmDisconnect_ClientIdx = client.mClientIndex;
 	}
 }
 
 //=================================================================================================
+// Start 1 of the clients tables, with its title in green as the name of the first column.
+// They all use the same ID, making Dear ImGui keep their columns aligned (even after a resize)
+//=================================================================================================
+bool DrawImguiContent_MainMenu_Clients_BeginTable(const char* title, bool bConfigColumns)
+{
+	constexpr ImGuiTableFlags flags				= ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable;
+	constexpr ImGuiTableColumnFlags flagsFixed	= ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize;
+	if( !ImGui::BeginTable("##TableClients", 5, flags) ){
+		return false;
+	}
+
+	ImGui::TableSetupColumn("Name",				ImGuiTableColumnFlags_WidthStretch);
+	ImGui::TableSetupColumn("HostName (IP)",	ImGuiTableColumnFlags_WidthStretch);
+	ImGui::TableSetupColumn("Auto",				flagsFixed);
+	ImGui::TableSetupColumn("###Config",		flagsFixed | ImGuiTableColumnFlags_NoReorder);
+	ImGui::TableSetupColumn("###Connection",	flagsFixed | ImGuiTableColumnFlags_NoReorder);
+
+	// Same as 'ImGui::TableHeadersRow()', with some changes to the names
+	ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+	for(int i(0); i<ImGui::TableGetColumnCount(); ++i)
+	{
+		if( ImGui::TableSetColumnIndex(i) )
+		{
+			const bool bShowName = i < 2 || bConfigColumns;
+			ImGui::PushStyleColor(ImGuiCol_Text, i == 0 ? kColorTitle : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+			ImGui::PushID(i);
+			ImGui::TableHeader(i == 0 ? title : bShowName ? ImGui::TableGetColumnName(i) : "");
+			ImGui::PopID();
+			ImGui::PopStyleColor();
+		}
+	}
+	return true;
+}
+
+//=================================================================================================
 // MainMenu Entry : Client
-// Display the list of connected and unconnected clients
+// Display the list of client configurations, followed by the list of connected clients
 //=================================================================================================
 void DrawImguiContent_MainMenu_Clients()
 {
 	int connectedClient(0);
-	constexpr ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable;
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4,4));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(4.f, 4.f));
-	if (ImGui::BeginTable("##TableClient", 5, flags))
+
+	// Client configurations, each one staying available while connected to some clients
+	if( DrawImguiContent_MainMenu_Clients_BeginTable("Config", true) )
 	{
-		ImGui::TableSetupColumn("Name",				ImGuiTableColumnFlags_WidthStretch);
-		ImGui::TableSetupColumn("HostName (IP)",	ImGuiTableColumnFlags_WidthStretch);
-		ImGui::TableSetupColumn("Auto",				ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize);
-		ImGui::TableSetupColumn("###Config",		ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize |ImGuiTableColumnFlags_NoResize|ImGuiTableColumnFlags_NoReorder);
-		ImGui::TableSetupColumn("###Connection",	ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize |ImGuiTableColumnFlags_NoResize|ImGuiTableColumnFlags_NoReorder);
-		ImGui::TableHeadersRow();
-
-		// First, display all connected clients without a config
-		ImGui::PushID("Connected");
-		for (uint32_t i(0); i < RemoteClient::Client::GetCountMax(); ++i)
-		{
-			RemoteClient::Client& client = RemoteClient::Client::Get(i);
-			if( client.mbIsConnected && client.mClientConfigID == NetImguiServer::Config::Client::kInvalidRuntimeID ){
-				ImGui::PushID(i);
-				DrawImguiContent_MainMenu_Clients_Entry(&client, nullptr);
-				ImGui::PopID();
-				++connectedClient;
-			}
-		}
-		ImGui::PopID();
-
-		// Next, display all connected clients with a config
 		NetImguiServer::Config::Client clientConfig;
-		ImGui::PushID("ConfigConnected");
-		for (uint32_t i(0); i < RemoteClient::Client::GetCountMax(); ++i)
-		{
-			RemoteClient::Client& client = RemoteClient::Client::Get(i);
-			if( client.mbIsConnected && NetImguiServer::Config::Client::GetConfigByID(client.mClientConfigID, clientConfig) ){
-				ImGui::PushID(i);
-				DrawImguiContent_MainMenu_Clients_Entry(&client, &clientConfig);
-				ImGui::PopID();
-				++connectedClient;
-			}
-		}
-		ImGui::PopID();
-
-		// Finally, display unconnected client configs, and the connected ones that need a user request to find other clients
-		ImGui::PushID("ConfigUnconnected");
 		for (int i = 0; NetImguiServer::Config::Client::GetConfigByIndex(i, clientConfig); ++i)
 		{
-			if( !clientConfig.IsConnected() || (!clientConfig.mConnectAuto && !clientConfig.IsTransient()) ){
-				ImGui::PushID(i);
-				DrawImguiContent_MainMenu_Clients_Entry(nullptr, &clientConfig);
-				ImGui::PopID();
-			}
+			ImGui::PushID(i);
+			DrawImguiContent_MainMenu_Clients_Config(clientConfig);
+			ImGui::PopID();
 		}
-		ImGui::PopID();
 
 		// Info about Server waiting on connection
 		{
@@ -961,28 +982,42 @@ void DrawImguiContent_MainMenu_Clients()
 		}
 		ImGui::EndTable();
 	}
-	ImGui::PopStyleVar(2);
 
 	// Button to create new client configs
+	if( ImGui::Button("Add Client Config") && !gPopup_ClientConfig_pConfig )
 	{
-		ImGui::NewLine();
-		if( ImGui::Button("Add Client Config") && !gPopup_ClientConfig_pConfig )
-		{
-			gPopup_ClientConfig_pConfig = NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>();
-		}
-		if( ImGui::IsItemHovered() ){
-			ImGui::SetTooltip(	"Clients configurations let this 'NetImgui Server' attempt connection to waiting clients (Server -> Client).\n"\
-								"Clients without configuration can also connect directly to this server on port : %i (Server <- Client).", static_cast<int>(NetImguiServer::Config::Server::sPort));
-		}
+		gPopup_ClientConfig_pConfig = NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>();
+	}
+	if( ImGui::IsItemHovered() ){
+		ImGui::SetTooltip(	"Clients configurations let this 'NetImgui Server' attempt connection to waiting clients (Server -> Client).\n"\
+							"Clients without configuration can also connect directly to this server on port : %i (Server <- Client).", static_cast<int>(NetImguiServer::Config::Server::sPort));
+	}
+	ImGui::NewLine();
 
-		ImGui::SameLine(0.f, 16.f); ImGui::TextUnformatted("Note:");
-		ImGui::SameLine(); ImGui::TextColored(ImVec4(0.75f,0.75f,0.75f,1.f), "%i connected client(s)", connectedClient);
-		if( connectedClient == 0 && ImGui::IsItemHovered() )
+	// Connected clients, with or without a configuration
+	if( DrawImguiContent_MainMenu_Clients_BeginTable("Connection", false) )
+	{
+		for (uint32_t i(0); i < RemoteClient::Client::GetCountMax(); ++i)
 		{
-			ImGui::SetTooltip(	"Make sure your remote client either:"\
-								"\n -Attempts connection to this server on port (%i)"\
-								"\n -Waits connection from the server (after being added to client configs list)", NetImguiServer::Config::Server::sPort);
+			RemoteClient::Client& client = RemoteClient::Client::Get(i);
+			if( client.mbIsConnected ){
+				ImGui::PushID(i);
+				DrawImguiContent_MainMenu_Clients_Connection(client);
+				ImGui::PopID();
+				++connectedClient;
+			}
 		}
+		ImGui::EndTable();
+	}
+	ImGui::PopStyleVar(2);
+
+	ImGui::TextUnformatted("Note:");
+	ImGui::SameLine(); ImGui::TextColored(ImVec4(0.75f,0.75f,0.75f,1.f), "%i connected client(s)", connectedClient);
+	if( connectedClient == 0 && ImGui::IsItemHovered() )
+	{
+		ImGui::SetTooltip(	"Make sure your remote client either:"\
+							"\n -Attempts connection to this server on port (%i)"\
+							"\n -Waits connection from the server (after being added to client configs list)", NetImguiServer::Config::Server::sPort);
 	}
 }
 

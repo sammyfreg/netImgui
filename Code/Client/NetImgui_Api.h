@@ -5,11 +5,11 @@
 //=================================================================================================
 //! @author		: Sammy Fatnassi
 //! @date		: 2026/12/28
-//! @version	: v1.13.11
+//! @version	: v1.13.12
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.11"	// Added a log window to the Server
-#define NETIMGUI_VERSION_NUM	11311
+#define NETIMGUI_VERSION		"1.13.12"	// Server can connect to more clients of an already connected config
+#define NETIMGUI_VERSION_NUM	11312
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include
