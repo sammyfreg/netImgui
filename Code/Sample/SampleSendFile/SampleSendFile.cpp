@@ -136,24 +136,29 @@ void SampleSendFile::Draw()
 
 		ImGui::TextColored(kColorTitle, "Files");
 		ImGui::InputTextMultiline("##Text", mText, sizeof(mText), ImVec2(-1.f, 80.f));
-		if( ImGui::Button("Send text") ){
-			SendFile("SampleText.txt", mText);
+		if( !NetImgui::IsConnected() ){
+			ImGui::TextWrapped("Connect to a NetImgui Server first, to test sending files.");
 		}
-		ImGui::SameLine();
-		if( ImGui::Button("Send image") ){
-			SendFile("SampleImage.bmp", CreateImage());
-		}
-		ImGui::SameLine();
-		if( ImGui::Button("Send script") ){
-			SendFile("SampleScript.bat", "@echo off\r\necho Hello from the NetImgui client\r\npause\r\n");
-		}
-		if( ImGui::IsItemHovered() ){
-			ImGui::SetTooltip("Always fails, to show that files able to run something (.bat, .exe, ...) are blocked.");
-		}
-		ImGui::NewLine();
+		else{
+			if( ImGui::Button("Send text") ){
+				SendFile("SampleText.txt", mText);
+			}
+			ImGui::SameLine();
+			if( ImGui::Button("Send image") ){
+				SendFile("SampleImage.bmp", CreateImage());
+			}
+			ImGui::SameLine();
+			if( ImGui::Button("Send script") ){
+				SendFile("SampleScript.bat", "@echo off\r\necho Hello from the NetImgui client\r\npause\r\n");
+			}
+			if( ImGui::IsItemHovered() ){
+				ImGui::SetTooltip("Always fails, to show that files able to run something (.bat, .exe, ...) are blocked.");
+			}
+			ImGui::NewLine();
 
-		ImGui::TextColored(kColorTitle, "Last result");
-		ImGui::TextWrapped("%s", mStatus.c_str());
+			ImGui::TextColored(kColorTitle, "Last result");
+			ImGui::TextWrapped("%s", mStatus.c_str());
+		}
 	}
 	ImGui::End();
 

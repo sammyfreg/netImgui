@@ -302,7 +302,7 @@ static bool IsRiskyFile(const std::string& path)
 		".drv", ".ocx", ".efi", ".gadget", ".application", ".appref-ms", ".vsix",										// Programs and installers
 		".psd1", ".ps1xml", ".psc1", ".py", ".pyw", ".pyc", ".pyz", ".sh", ".ahk",									// Scripts
 		".url", ".scf", ".inf", ".hlp", ".job", ".theme", ".themepack", ".library-ms", ".search-ms", ".searchconnector-ms", ".settingcontent-ms", ".rdp",	// Shortcuts and settings
-		".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".xlsb", ".pptm", ".potm", ".ppam", ".ppsm", ".sldm", ".iqy", ".slk"};	// Documents with macros
+		".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".xlsb", ".pptm", ".potm", ".ppam", ".ppsm", ".sldm", ".iqy", ".slk", ".svg"};	// Documents with macros or scripts
 
 	std::string name = path;
 	name.erase(name.find_last_not_of(". ") + 1);			// Ignored by Windows
