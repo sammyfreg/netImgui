@@ -2770,7 +2770,8 @@ bool IsFontTextureIdentical()
 void EndToEndConnect()
 {
 	ClientCall([](){ NetImgui::ConnectToApp("RealClient", "127.0.0.1", Config::Server::sPort); });
-	REQUIRE(EndToEndWaitUntil([](){ DrawWindow("Connect"); }, [](){ return GetServerClient().mbIsConnected && NetImgui::IsConnected(); }));
+	// The client connects on its own thread, the server window can take another frame to be drawn
+	REQUIRE(EndToEndWaitUntil([](){ DrawWindow("Connect"); }, [](){ return GetServerClient().mbIsConnected && NetImgui::IsConnected() && IsWindowShown(GetServerClient().mWindowID); }));
 }
 
 void Test_EndToEndDisplay()
