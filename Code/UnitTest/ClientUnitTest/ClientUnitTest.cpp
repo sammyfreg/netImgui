@@ -337,6 +337,38 @@ void Test_InputMouse()
 	ClientShutdown();
 }
 
+// A click or key can be pressed and released between 2 client frames
+void Test_InputTap()
+{
+	FakeServer server;
+	InputStartup(server);
+	ImGui::GetIO().ConfigInputTrickleEventQueue = true; // Dear ImGui default, spreading a press and release over 2 frames
+	Internal::CmdInput input	= CreateInput();
+	input.mMouseDownMask		= 1;
+	SetKeyDown(input, Internal::CmdInput::ImGuiKey_A);
+	SendInput(server, input);
+	input						= CreateInput();
+	input.mMouseDownMask		= 2; // Only used to know when this input replaced the previous one
+	REQUIRE(server.Send(input));
+	REQUIRE(WaitUntil([](){ return (NetImgui::gpClientInfo->mPressedMouseMask & 2) != 0; }));
+
+	int mousePressed(0), keyPressed(0);
+	bool bMouseDown(false), bKeyDown(false);
+	for(int frame(0); frame<8; ++frame)
+	{
+		DrawFrame([&]()
+		{
+			mousePressed	+= !bMouseDown && ImGui::IsMouseDown(0) ? 1 : 0;
+			keyPressed		+= !bKeyDown && ImGui::IsKeyDown(ImGuiKey_A) ? 1 : 0;
+			bMouseDown		= ImGui::IsMouseDown(0);
+			bKeyDown		= ImGui::IsKeyDown(ImGuiKey_A);
+		});
+	}
+	CHECK(mousePressed == 1 && !bMouseDown);
+	CHECK(keyPressed == 1 && !bKeyDown);
+	ClientShutdown();
+}
+
 // Wheel totals restart with each connection, they must not be compared to the previous ones
 void Test_InputReconnect()
 {
@@ -1193,6 +1225,7 @@ const Test kTests[] =
 	{"TextureIDCollision",			Test_TextureIDCollision,			"A program texture using the same ID as a Dear ImGui texture doesn't replace it", kExit_Success},
 	{"File",						Test_File,						"Send a file, only to a server accepting them", kExit_Success},
 	{"InputMouse",					Test_InputMouse,					"Mouse position, buttons and wheel are applied", kExit_Success},
+	{"InputTap",					Test_InputTap,						"Click and key released before the client processed their press are not lost", kExit_Success},
 	{"InputReconnect",				Test_InputReconnect,				"Inputs of a previous connection are never applied again", kExit_Success},
 	{"InputKeys",					Test_InputKeys,						"Every key, modifier and gamepad stick is applied to the right one", kExit_Success},
 	{"InputText",					Test_InputText,						"Text is received in order, without losing any character", kExit_Success},

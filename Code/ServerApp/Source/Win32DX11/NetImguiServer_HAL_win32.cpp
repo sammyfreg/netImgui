@@ -16,6 +16,7 @@
 #include "imgui_impl_win32.h"
 
 constexpr char kServerNamedPipe[] = "\\\\.\\pipe\\netImgui";	// Communication piped to receive connection request
+constexpr size_t kCommandlineSizeMax = 256;					// Longer commandlines are truncated
 HINSTANCE ghInstance;
 
 //=================================================================================================
@@ -60,7 +61,7 @@ bool NetImguiNamedPipeMsgSend( const char* cmdline )
 //=================================================================================================
 void NetImguiNamedPipeMsgReceive( HANDLE& hNamedPipe )
 {
-	char ComPipeBuffer[256];
+	char ComPipeBuffer[kCommandlineSizeMax+1];	// Fits the longest message, and a terminating zero
 	DWORD cbBytesRead(0);
 
 	// Interprocess NamedPipe not opened for communications yet, create it
@@ -106,9 +107,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 	// Detect if there's another instance of the netImgui application running
 	// (We only want 1 running instance, thus we forward the commandline options and close this one)
 	//---------------------------------------------------------------------------------------------
-	char commandline[256];
+	char commandline[kCommandlineSizeMax] = {};
 	HANDLE hInterProcessPipe(INVALID_HANDLE_VALUE);
-	wcstombs_s(nullptr, commandline, sizeof(commandline), lpCmdLine, sizeof(commandline));
+	wcstombs_s(nullptr, commandline, sizeof(commandline), lpCmdLine, _TRUNCATE); // Without it, a too long commandline is treated as a fatal error
 	if( NetImguiNamedPipeMsgSend(commandline) )
 		return false;
 

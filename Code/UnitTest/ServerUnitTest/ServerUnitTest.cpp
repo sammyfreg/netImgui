@@ -549,6 +549,38 @@ void Test_ConfigClients()
 	CHECK(configLoaded.mBlockTakeover);
 }
 
+// A hand edited file can contain anything, never stop the Server over it
+void Test_ConfigInvalidType()
+{
+	FolderStartup();
+	ContextStartup();
+	const char* const kContents[] = {
+		"[1,2]",
+		"{\"Version\":\"1\", \"Configs\":5}",
+		"{\"Version\":2, \"ServerPort\":\"8000\", \"CompressionEnable\":1, \"FileReceiveFolder\":false, \"Configs\":[3, {\"Name\":7, \"Hostname\":null, \"HostPort\":\"x\", \"Auto\":\"yes\"}]}"
+	};
+	const uint32_t serverPort		= Config::Server::sPort;
+	const bool bCompression			= Config::Server::sCompressionEnable;
+	const std::string receiveFolder	= Config::Server::sFileReceiveFolder;
+	const Config::Client defaultConfig;
+	for(const char* content : kContents)
+	{
+		std::ofstream("netImgui.cfg") << content;
+		Config::Client::LoadAll();
+		CHECK(Config::Server::sPort == serverPort);
+		CHECK(Config::Server::sCompressionEnable == bCompression);
+		CHECK(Config::Server::sFileReceiveFolder == receiveFolder);
+	}
+
+	Config::Client config;
+	CHECK(Config::Client::GetConfigCount() == 1);
+	REQUIRE(Config::Client::GetConfigByIndex(0, config));
+	CHECK(strcmp(config.mClientName, defaultConfig.mClientName) == 0);
+	CHECK(strcmp(config.mHostName, defaultConfig.mHostName) == 0);
+	CHECK(config.mHostPort == defaultConfig.mHostPort);
+	CHECK(!config.mConnectAuto);
+}
+
 //=================================================================================================
 // TESTS : Inputs
 //=================================================================================================
@@ -3169,6 +3201,7 @@ const Test kTests[] =
 	{"Texture",						Test_Texture,						"Create, update, use and destroy client textures", kExit_Success},
 	{"ColorFormat",					Test_ColorFormat,					"Colors are converted for a client with a different color format", kExit_Success},
 	{"ConfigClients",				Test_ConfigClients,					"Client configurations are the same after saving and loading them", kExit_Success},
+	{"ConfigInvalidType",			Test_ConfigInvalidType,				"Settings of the wrong type are replaced by their default value", kExit_Success},
 	{"InputMouse",					Test_InputMouse,					"Mouse position, buttons and wheel are sent to the client", kExit_Success},
 	{"InputKeys",					Test_InputKeys,						"Every key, modifier and gamepad stick is sent as the right one", kExit_Success},
 	{"InputText",					Test_InputText,						"Text of any length is sent in order, without losing any character", kExit_Success},

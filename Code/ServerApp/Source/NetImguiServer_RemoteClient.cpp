@@ -130,6 +130,11 @@ void Client::ReceiveTexture(NetImgui::Internal::CmdTexture* pTextureCmd)
 
 		// Wait for a free spot in the ring buffer
 		while (mPendingTextureWriteIndex - mPendingTextureReadIndex >= IM_ARRAYSIZE(mpPendingTextures)) {
+			// No spot will be freed when disconnecting, drop the command to let this thread terminate
+			if( mbDisconnectPending ){
+				NetImgui::Internal::netImguiDeleteSafe(pTextureCmd);
+				return;
+			}
 			std::this_thread::yield();
 		}
 

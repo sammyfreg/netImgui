@@ -163,8 +163,11 @@ static SocketInfo* ListenOpen(const sockaddr* pAddress, socklen_t addressSize)
 			setsockopt(ListenSocket, IPPROTO_IPV6, IPV6_V6ONLY, &flag, sizeof(flag));
 		}
 
-	#if NETIMGUI_FORCE_TCP_LISTEN_BINDING
+		// Connections closed normally keep the port busy for a while ('TIME_WAIT'), still allow listening
+		// on it again. This doesn't let 2 programs listen on the same port
 		setsockopt(ListenSocket, SOL_SOCKET, SO_REUSEADDR, &flag, sizeof(flag));
+
+	#if NETIMGUI_FORCE_TCP_LISTEN_BINDING
 		#ifdef SO_REUSEPORT // SO_REUSEPORT might not be available on all POSIX systems
 		setsockopt(ListenSocket, SOL_SOCKET, SO_REUSEPORT, &flag, sizeof(flag));
 		#endif
@@ -230,13 +233,6 @@ void Disconnect(SocketInfo* pClientSocket)
 
 	if (pClientSocket && pClientSocket->mSocket != -1)
 	{
-		// Set SO_LINGER option to force close and discard pending data
-		// to ensure the socket is closed immediately and exits the CLOSE_WAIT state more reliably
-		struct linger sl;
-		sl.l_onoff	= 1; // Enable linger
-		sl.l_linger	= 0; // Set timeout to 0 seconds (force RST)
-		setsockopt(pClientSocket->mSocket, SOL_SOCKET, SO_LINGER, &sl, sizeof(sl));
-
 		shutdown(pClientSocket->mSocket, SHUT_RDWR);
 		close(pClientSocket->mSocket);
 		pClientSocket->mSocket = -1; // Mark as closed

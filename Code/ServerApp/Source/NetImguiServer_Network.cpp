@@ -61,7 +61,7 @@ using namespace NetImgui::Internal;
 namespace NetImguiServer { namespace Network
 {
 using atomic_SocketInfo			= std::atomic<::Network::SocketInfo*>;
-static bool						gbShutdown(false);				// Set to true when NetImguiServer exiting
+static std::atomic_bool			gbShutdown(false);				// Set to true when NetImguiServer exiting
 static atomic_SocketInfo		gListenSocket(nullptr);			// Need global access to kill socket on shutdown
 static std::atomic_uint32_t		gActiveClientThreadCount(0);	// How many active client connection currently running
 static std::atomic_bool			gActiveThreadConnectOut(false);	// True while Server is still trying to connect to new clients
@@ -381,10 +381,9 @@ void Communications_UpdateClientStats(RemoteClient::Client& Client)
 //=================================================================================================
 // Keep sending/receiving commands to Remote Client, until disconnection occurs
 //=================================================================================================
+// Note: Caller counts it in 'gActiveClientThreadCount' before starting it, so shutdown always waits on it
 void Communications_ClientExchangeLoop(RemoteClient::Client* pClient)
 {
-	gActiveClientThreadCount++;
-
 	const std::string clientName	= pClient->mInfoName; // Main thread can rename the client later
 	pClient->mbDisconnectPending	= false;
 	pClient->mbIsConnected			= true;
@@ -532,7 +531,8 @@ void Communications_ClientApprovalLoop(RemoteClient::Client* pClient, const std:
 	{
 		pClient->mConnectedTime	= std::chrono::steady_clock::now();
 		LogConnected(*pClient, "Allowed by the server user");
-		Communications_ClientExchangeLoop(pClient);
+		Communications_ClientExchangeLoop(pClient); // Takes care of 'gActiveClientThreadCount'
+		return;
 	}
 	else
 	{
@@ -762,6 +762,7 @@ bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 			NetImgui::Internal::StringCopy(zOrigin, "Requested by the client");
 		}
 		LogConnected(*pNewClient, zOrigin);
+		gActiveClientThreadCount++; // Before starting the thread, so shutdown always waits on it
 		std::thread(Communications_ClientExchangeLoop, pNewClient).detach();
 		return true;
 	}
@@ -777,6 +778,24 @@ bool NetworkConnectionNew(NetImgui::Internal::Network::SocketInfo* pClientSocket
 		}
 	}
 	return false;
+}
+
+//=================================================================================================
+// Host name and port of a new client, using its numeric address when the name can't be found
+//=================================================================================================
+static void SetClientHost(RemoteClient::Client& client, NetImgui::Internal::Network::SocketInfo* pSocket)
+{
+	client.mConnectHost[0]	= 0; // Never keep the one of the previous client using this entry
+	client.mConnectPort		= 0;
+	if( !NetImguiServer::App::HAL_GetSocketInfo(pSocket, client.mConnectHost, sizeof(client.mConnectHost), client.mConnectPort) )
+	{
+		std::string address;
+		bool bIsThisComputer(false);
+		client.mConnectHost[0]	= 0;
+		if( NetImguiServer::App::HAL_GetSocketAddress(pSocket, address, bIsThisComputer) ){
+			NetImgui::Internal::StringCopy(client.mConnectHost, address.c_str());
+		}
+	}
 }
 
 //=================================================================================================
@@ -822,7 +841,7 @@ void NetworkConnectRequest_Receive()
 					RemoteClient::Client& newClient	= RemoteClient::Client::Get(freeIndex);
 					newClient.mClientConfigID		= NetImguiServer::Config::Client::kInvalidRuntimeID;
 					newClient.mClientIndex			= freeIndex;
-					NetImguiServer::App::HAL_GetSocketInfo(pClientSocket, newClient.mConnectHost, sizeof(newClient.mConnectHost), newClient.mConnectPort);
+					SetClientHost(newClient, pClientSocket);
 					NetworkConnectionNew(pClientSocket, &newClient, nullptr, false, false);
 				}
 				else{
@@ -953,7 +972,7 @@ static void NetworkConnectToPort(ConfigAttempt& configAttempt, ::Network::Socket
 	newClient.mClientConfigID		= config.mRuntimeID;
 	newClient.mConfigClientNumber	= GetFreeConfigClientNumber(config.mRuntimeID);
 	newClient.mClientIndex			= freeIndex;
-	NetImguiServer::App::HAL_GetSocketInfo(pSocket, newClient.mConnectHost, sizeof(newClient.mConnectHost), newClient.mConnectPort);
+	SetClientHost(newClient, pSocket);
 	newClient.mConnectPort			= static_cast<int>(port);
 	NetImguiServer::Config::Client::SetProperty_ConnectPort(config.mRuntimeID, port); // Before the status reports a refusal
 	if( NetworkConnectionNew(pSocket, &newClient, &config, config.mConnectForce, configAttempt.mbUserRequest) )
@@ -1203,9 +1222,14 @@ bool Startup()
 void Shutdown()
 {
 	gbShutdown = true;
+	// Client threads can be waiting on the main thread (full texture queue), that is now waiting on them
+	for(uint32_t i(0); i < RemoteClient::Client::GetCountMax(); ++i){
+		RemoteClient::Client::Get(i).mbDisconnectPending = true;
+	}
 	NetImgui::Internal::Network::SocketInfo* socketDisconnect = gListenSocket.exchange(nullptr);
 	NetImgui::Internal::Network::Disconnect(socketDisconnect);
-	while( gActiveClientThreadCount > 0 || gActiveThreadConnectIn || gActiveThreadConnectOut ){
+	// Note: Connection threads are tested first, they can add a client thread until they terminate
+	while( gActiveThreadConnectIn || gActiveThreadConnectOut || gActiveClientThreadCount > 0 ){
 		std::this_thread::yield();
 	}
 

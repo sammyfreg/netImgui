@@ -4,12 +4,12 @@
 //! @Name		: NetImgui
 //=================================================================================================
 //! @author		: Sammy Fatnassi
-//! @date		: 2026/12/29
-//! @version	: v1.13.17
+//! @date		: 2026/12/30
+//! @version	: v1.13.18
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.17"	// Fixed texture ID collisions between Dear ImGui and user textures
-#define NETIMGUI_VERSION_NUM	11317
+#define NETIMGUI_VERSION		"1.13.18"	// Fixed reconnection, shutdown, lost input and settings issues
+#define NETIMGUI_VERSION_NUM	11318
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include

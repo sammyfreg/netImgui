@@ -102,6 +102,8 @@ struct ClientInfo
 	uint64_t							mFrameIndex					= {0};		// Incremented every time we send a DrawFrame Command
 	uint64_t							mClientTextureIDNext		= {0};		// Next available ID to assign to new Dear ImGui managed textures
 	InputState							mPreviousInputState;					// Keeping track of last keyboard/mouse state
+	std::atomic<uint64_t>				mPressedKeyMask[(CmdInput::ImGuiKey_COUNT+63)/64]	= {};	// Keys down in any input received since last processed one
+	std::atomic<uint64_t>				mPressedMouseMask			= {0};		// Same, for mouse buttons
 
 	//---------------------------------------------------------------------------------------------
 	// Atomics

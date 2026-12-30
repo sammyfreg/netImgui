@@ -427,11 +427,8 @@ void Popup_ServerConfig()
 				NetImguiServer::Config::Server::sFontSize			= (float)sEditServerFontSize;
 				NetImguiServer::Config::Server::sFileReceiveFolder	= sEditFileReceiveFolder[0] ? sEditFileReceiveFolder : NetImguiServer::Config::Server::kFileReceiveFolderDefault;
 				NetImguiServer::Config::Client::SaveAll();
-				gPopup_ServerConfig_Show = false;
-			}
-			// Restore settings
-			else if (!gPopup_ServerConfig_Show){
-				NetImguiServer::Config::Server::sDPIScaleRatio = sSavedDPIScalePourcentage;
+				sSavedDPIScalePourcentage	= NetImguiServer::Config::Server::sDPIScaleRatio; // Keep the new value
+				gPopup_ServerConfig_Show	= false;
 			}
 
 			ImGui::EndPopup();
@@ -440,6 +437,10 @@ void Popup_ServerConfig()
 
 	if( !gPopup_ServerConfig_Show )
 	{
+		// Restore settings changed live, however the popup was closed
+		if( sEditPort != -1 ){
+			NetImguiServer::Config::Server::sDPIScaleRatio = sSavedDPIScalePourcentage;
+		}
 		sEditPort = -1;
 	}
 }

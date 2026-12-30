@@ -806,6 +806,12 @@ bool ProcessInputData(Client::ClientInfo& client)
 {
 	// The Server sends the clipboard before the input using it (paste), and both can be received at any
 	// time by the communication thread. Taking the input first makes sure to never miss its clipboard
+	// What was pressed must be taken before the input (see 'Communications_Incoming_Input')
+	uint64_t pressedKeyMask[IM_ARRAYSIZE(client.mPressedKeyMask)];
+	for(int i(0); i<IM_ARRAYSIZE(pressedKeyMask); ++i){
+		pressedKeyMask[i]			= client.mPressedKeyMask[i].exchange(0);
+	}
+	const uint64_t pressedMouseMask	= client.mPressedMouseMask.exchange(0);
 	CmdInput* pCmdInputNew			= client.mPendingInputIn.Release();
 
 	// Update the current clipboard data received from Server
@@ -859,6 +865,36 @@ bool ProcessInputData(Client::ClientInfo& client)
 			io.MouseDown[i] = (pCmdInput->mMouseDownMask & (0x0000000000000001ull << i)) != 0;
 		}
 #endif
+
+#if IMGUI_VERSION_NUM >= 18700
+		// Press what was both pressed and released in inputs we never processed. The release is then
+		// detected below, and Dear ImGui spreads them over 2 frames
+		{
+			CmdInput tapInput;
+			for(int i(0); i<IM_ARRAYSIZE(tapInput.mInputDownMask); ++i){
+				tapInput.mInputDownMask[i] = client.mPreviousInputState.mInputDownMask[i] | (pressedKeyMask[i] & ~pCmdInput->mInputDownMask[i]);
+			}
+			for( const KeyPair& key : kKeyPairs )
+			{
+				const uint32_t netKey = static_cast<uint32_t>(key.mNetKey);
+				if( netKey < CmdInput::kAnalog_First || netKey > CmdInput::kAnalog_Last )
+					AddKeyEvent(client, &tapInput, key.mNetKey, key.mImGuiKey);
+			}
+			memcpy(client.mPreviousInputState.mInputDownMask, tapInput.mInputDownMask, sizeof(tapInput.mInputDownMask));
+
+			const uint64_t mouseTapped = pressedMouseMask & ~pCmdInput->mMouseDownMask & ~client.mPreviousInputState.mMouseDownMask;
+			if( mouseTapped ){
+				io.AddMousePosEvent(pCmdInput->mMousePos[0], pCmdInput->mMousePos[1]);
+				for(int i(0); i<CmdInput::NetImguiMouseButton::ImGuiMouseButton_COUNT; ++i){
+					if( mouseTapped & (0x0000000000000001ull << i) ){
+						io.AddMouseButtonEvent(i, true);
+					}
+				}
+				client.mPreviousInputState.mMouseDownMask |= mouseTapped;
+			}
+		}
+#endif
+
 		for( const KeyPair& key : kKeyPairs )
 		{
 			const uint32_t netKey = static_cast<uint32_t>(key.mNetKey);

@@ -87,12 +87,19 @@ static int FindClientIndex(uint32_t configID)
 }
 
 //=================================================================================================
+// Reading a value as the wrong type would throw, check it first
+template <typename TType>
+static bool IsValueType(const nlohmann::json& value, const TType&)	{ return value.is_number(); }
+static bool IsValueType(const nlohmann::json& value, const bool&)		{ return value.is_boolean(); }
+static bool IsValueType(const nlohmann::json& value, const std::string&)	{ return value.is_string(); }
+
+//=================================================================================================
 template <typename TType>
 TType GetPropertyValue(const nlohmann::json& config, const char* zPropertyName, const TType& valueDefault)
 //=================================================================================================
 {
 	const auto& valueNode = config.find(zPropertyName);
-	return valueNode != config.end() ? valueNode->get<TType>() : valueDefault;
+	return valueNode != config.end() && IsValueType(*valueNode, valueDefault) ? valueNode->template get<TType>() : valueDefault;
 }
 
 //=================================================================================================
@@ -402,7 +409,7 @@ void Client::LoadConfigFile(eConfigType configFileType)
 
 	configRoot = nlohmann::json::parse(inputFile, nullptr, false);
 	inputFile.close();
-	if (configRoot.is_discarded()){
+	if (!configRoot.is_object()){ // Includes content that couldn't be parsed
 		UI::Log(UI::eLogType::Error, "Ignored settings file '%s', its content is invalid and will be replaced the next time settings are saved", filename);
 		return;
 	}
@@ -429,19 +436,20 @@ void Client::LoadConfigFile(eConfigType configFileType)
 		Server::sFileReceiveFolder = Server::kFileReceiveFolderDefault; // Never end up in the Server executable folder by mistake
 	}
 
-	if( configVersion >= static_cast<uint32_t>(eVersion::Initial) )
+	const auto configList = configRoot.find(kConfigField_Configs);
+	if( configVersion >= static_cast<uint32_t>(eVersion::Initial) && configList != configRoot.end() && configList->is_array() )
 	{
-		for(const auto& config : configRoot[kConfigField_Configs] )
+		for(const auto& config : *configList )
 		{
+			if( !config.is_object() ){
+				continue;
+			}
 			gConfigList.push_back(NetImgui::Internal::netImguiNew<NetImguiServer::Config::Client>());
 			Client* pConfig			= gConfigList.back();
 			pConfig->mRuntimeID		= gRuntimeID++;
 
-			if( config.find(kConfigField_Name) != config.end() )
-				NetImgui::Internal::StringCopy(pConfig->mClientName, config[kConfigField_Name].get<std::string>().c_str());
-
-			if( config.find(kConfigField_Hostname) != config.end() )
-				NetImgui::Internal::StringCopy(pConfig->mHostName, config[kConfigField_Hostname].get<std::string>().c_str());
+			NetImgui::Internal::StringCopy(pConfig->mClientName,	GetPropertyValue(config, kConfigField_Name,		std::string(pConfig->mClientName)).c_str());
+			NetImgui::Internal::StringCopy(pConfig->mHostName,		GetPropertyValue(config, kConfigField_Hostname,	std::string(pConfig->mHostName)).c_str());
 
 			pConfig->mHostPort			= GetPropertyValue(config, kConfigField_Hostport, pConfig->mHostPort);
 			pConfig->mConnectAuto		= GetPropertyValue(config, kConfigField_AutoConnect, pConfig->mConnectAuto);

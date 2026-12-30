@@ -138,7 +138,16 @@ void Communications_Incoming_Input(ClientInfo& client)
 	client.mDesiredFps				= pCmdInput->mDesiredFps > 0.f ? pCmdInput->mDesiredFps : 0.f;
 	size_t keyCount(pCmdInput->mKeyCharCount);
 	client.mPendingKeyIn.AddData(pCmdInput->mKeyChars, keyCount);
+	// Also remember what was pressed, in case this input is replaced before being processed
+	uint64_t keyDownMask[IM_ARRAYSIZE(pCmdInput->mInputDownMask)];
+	memcpy(keyDownMask, pCmdInput->mInputDownMask, sizeof(keyDownMask));
+	const uint64_t mouseDownMask	= pCmdInput->mMouseDownMask;
 	client.mPendingInputIn.Assign(pCmdInput);
+	// Must be after 'Assign', so the main thread never gets the press of an input more recent than the one it takes
+	for(int i(0); i<IM_ARRAYSIZE(keyDownMask); ++i){
+		client.mPressedKeyMask[i].fetch_or(keyDownMask[i]);
+	}
+	client.mPressedMouseMask.fetch_or(mouseDownMask);
 }
 
 //=================================================================================================
@@ -439,23 +448,39 @@ bool Communications_Initialize(ClientInfo& client)
 	//---------------------------------------------------------------------------------------------
 	if( bCanConnect && !PendingSend.IsError() && (!client.IsConnected() || bForceConnect) )
 	{
-		Network::SocketInfo* pNewComSocket = client.mpSocketPending.exchange(nullptr);
-
 		// If we detect an active connection with Server and 'ForceConnect was requested, close it first
-		if( client.IsConnected() )
-		{
+		const bool bTakeover = client.IsConnected();
+		if( bTakeover ){
 			client.ConnectionTerminate(); // Terminate the previous connection generation (see 'mConnectionEpoch')
-			// Sleep instead of busy-waiting on the communication thread noticing the disconnect
-			const std::chrono::steady_clock::time_point disconnectTimeoutTime = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-			while( client.IsConnected() && std::chrono::steady_clock::now() < disconnectTimeoutTime ){
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			}
-			connectionEpoch = client.ConnectionStart(); // This attempt now owns the new connection generation
 		}
 
+		// The previous communication thread still releases the commands it was transferring after having
+		// cleared its socket, wait for it to be done before reusing them.
+		// Note: Only when waiting on Servers, since 'mbClientThreadActive' is about this thread otherwise
+		auto isPreviousComActive = [&client](){ return client.IsConnected() || (client.mbListenThreadActive && client.mbClientThreadActive); };
+		// Sleep instead of busy-waiting on the communication thread noticing the disconnect
+		const std::chrono::steady_clock::time_point disconnectTimeoutTime = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		while( isPreviousComActive() && std::chrono::steady_clock::now() < disconnectTimeoutTime ){
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+
+		// Give up on this Server if the previous connection refuses to terminate
+		bCanConnect = !isPreviousComActive();
+		if( bCanConnect && bTakeover ){
+			connectionEpoch = client.ConnectionStart(); // This attempt now owns the new connection generation
+		}
+	}
+
+	if( bCanConnect && !PendingSend.IsError() )
+	{
+		Network::SocketInfo* pNewComSocket = client.mpSocketPending.exchange(nullptr);
 		StringCopy(client.mServerName, cmdVersionRcv.mClientName);
 		client.mPendingClientNameOut.Free();									// Handshake already sent the current name
 		client.mPendingInputIn.Free();											// Unprocessed input of the previous connection
+		for(auto& keyMask : client.mPressedKeyMask){
+			keyMask = 0;
+		}
+		client.mPressedMouseMask			= 0;
 		client.mBGSettingSent.mTextureId	= client.mBGSetting.mTextureId-1u;	// Force sending the Background settings (by making different than current settings)
 		client.mFrameIndex					= 0;
 		client.mClientTextureIDNext			= 0;
