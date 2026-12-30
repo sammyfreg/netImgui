@@ -215,6 +215,39 @@ void Test_Texture()
 	ClientShutdown();
 }
 
+// A program can use any value as texture ID, including the ones given to Dear ImGui textures
+void Test_TextureIDCollision()
+{
+	constexpr uint64_t kTexUser(1); // Same value as the first Dear ImGui texture (font)
+	FakeServer server;
+	ClientStartup();
+	REQUIRE(server.Listen());
+	Connect(server);
+	ExchangeFrame(server, "Textures");
+
+	const Internal::ClientTextureID fontID = Internal::ConvertToClientTexID(ImGui::GetIO().Fonts->TexRef);
+	SendTexture(kTexUser, 0x11);
+	ExchangeFrame(server, "Textures");
+	CHECK(fontID != kTexUser);
+	CHECK(WaitUntil([&](){
+		server.Update();
+		const FakeServer::Texture* pUser = server.FindTexture(kTexUser);
+		return pUser && pUser->mPixels == std::vector<uint8_t>(8*8*4, 0x11);
+	}));
+	CHECK(server.FindTexture(fontID) != nullptr);
+
+	// Text must be drawn with the font texture
+	bool bFontDrawn(false);
+	for(uint32_t i(0); i<server.mpFrame->mDrawGroupCount; ++i){
+		const Internal::ImguiDrawGroup& group = server.mpFrame->mpDrawGroups[i];
+		for(uint32_t j(0); j<group.mDrawCount; ++j){
+			bFontDrawn |= group.mpDraws[j].mClientTexId == fontID;
+		}
+	}
+	CHECK(bFontDrawn);
+	ClientShutdown();
+}
+
 // Files are only sent to a server that supports them, up to the size it accepts
 void Test_File()
 {
@@ -1157,7 +1190,8 @@ const Test kTests[] =
 	{"Reconnect",					Test_Reconnect,						"Connect again after a disconnect by either side", kExit_Success},
 	{"Frame",						Test_Frame,							"Server receives what was drawn, and only that", kExit_Success},
 	{"Texture",						Test_Texture,						"Create, update and destroy textures, before and after connecting", kExit_Success},
-	{"File",						Test_File,							"Send a file, only to a server accepting them", kExit_Success},
+	{"TextureIDCollision",			Test_TextureIDCollision,			"A program texture using the same ID as a Dear ImGui texture doesn't replace it", kExit_Success},
+	{"File",						Test_File,						"Send a file, only to a server accepting them", kExit_Success},
 	{"InputMouse",					Test_InputMouse,					"Mouse position, buttons and wheel are applied", kExit_Success},
 	{"InputReconnect",				Test_InputReconnect,				"Inputs of a previous connection are never applied again", kExit_Success},
 	{"InputKeys",					Test_InputKeys,						"Every key, modifier and gamepad stick is applied to the right one", kExit_Success},

@@ -312,7 +312,8 @@ ClientTextureID ConvertToClientTexID(const ImTextureRef& textureRef)
 		//		a texture object that might not have been created by the backend yet.
 		//		Instead, use a stable value that remain valid for texture lifetime,
 		//		to id it with the NetImgui Server
-		textureUnion.TexClientID = static_cast<ClientTextureID>(textureRef._TexData->UniqueID);
+		//		Highest bit keeps it apart from the user's ImTextureID values
+		textureUnion.TexClientID = static_cast<ClientTextureID>(textureRef._TexData->UniqueID) | kClientTexIDManagedBit;
 	}
 	else{
 		textureUnion.TexID = textureRef._TexID;

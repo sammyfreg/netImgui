@@ -5,11 +5,11 @@
 //=================================================================================================
 //! @author		: Sammy Fatnassi
 //! @date		: 2026/12/29
-//! @version	: v1.13.16
+//! @version	: v1.13.17
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.16"	// Fixed Client CPU use when the Server isn't reading
-#define NETIMGUI_VERSION_NUM	11316
+#define NETIMGUI_VERSION		"1.13.17"	// Fixed texture ID collisions between Dear ImGui and user textures
+#define NETIMGUI_VERSION_NUM	11317
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include

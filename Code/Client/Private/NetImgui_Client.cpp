@@ -894,8 +894,6 @@ void ClientInfo::ManagedTextureUpdate(bool bResendAll)
 			if( (TexStatus == ImTextureStatus_WantCreate) ||
 				(bResendAll && TexStatus != ImTextureStatus_Destroyed && TexStatus != ImTextureStatus_WantDestroy))
 			{
-				// @sammyfreg todo	UserID and mClientTextureIDNext used for dear imgui managed's textures
-				//					could potentially collide when generating ClientTextureID. Needs something more robust.
 				TexData->UniqueID			= (int)++mClientTextureIDNext;
 				ClientTextureID clientTexID	= ConvertToClientTexID(ClientTextureRef);
 				CmdTexture* pCmdTexture		= TextureCmdAllocate(clientTexID, w, h, TexFormat, dataSize);

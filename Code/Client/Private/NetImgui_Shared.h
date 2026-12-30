@@ -31,10 +31,10 @@
 #include "NetImgui_WarningDisable.h"
 namespace NetImgui { namespace Internal
 {
-
-using				ComDataType		= uint64_t;
-constexpr size_t	ComDataSize		= sizeof(ComDataType);
-using				ClientTextureID	= uint64_t;
+using						ComDataType				= uint64_t;
+constexpr size_t			ComDataSize				= sizeof(ComDataType);
+using						ClientTextureID			= uint64_t;
+constexpr ClientTextureID 	kClientTexIDManagedBit 	= 1ull << 63;	// Set on IDs of Dear ImGui managed textures
 
 //=================================================================================================
 // All allocations made by netImgui goes through here.
