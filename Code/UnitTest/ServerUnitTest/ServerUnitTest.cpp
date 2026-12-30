@@ -448,6 +448,12 @@ void Test_Texture()
 	CHECK(getPixel(4, 4) == kColorB);
 	CHECK(getPixel(2, 2) == kColorA && getPixel(5, 5) == kColorA);
 
+	// Regions are forgotten once the backend has processed them
+	CHECK(ServerWaitUntil([&](){
+		const ImTextureData& texData = findTexture()->mTexData;
+		return texData.Status == ImTextureStatus_OK && texData.Updates.Size == 0 && texData.UpdateRect.w == 0 && texData.UpdateRect.h == 0;
+	}));
+
 	// Use
 	REQUIRE(client.SendFrame(kColorA, kTexID));
 	CHECK(ServerWaitUntil([](){ return GetFrameColor() == kColorA; }));
@@ -475,6 +481,15 @@ void Test_Texture()
 			CHECK(getPixel(x, y) == (isUpdated ? kWhiteB : kWhiteA));
 		}
 	}
+
+	// Textures too large for the graphics API are refused, without disconnecting the client
+	constexpr uint64_t kTexWideID(1002), kTexTallID(1003), kTexMaxID(1004);
+	REQUIRE(client.SendTexture(kTexWideID, Internal::CmdTexture::eType::Create, kColorA, 20000, 0, NetImgui::eTexFormat::kTexFmtRGBA8, 1));
+	REQUIRE(client.SendTexture(kTexTallID, Internal::CmdTexture::eType::Create, kColorA, 1, 0, NetImgui::eTexFormat::kTexFmtRGBA8, 16385));
+	REQUIRE(client.SendTexture(kTexMaxID, Internal::CmdTexture::eType::Create, kColorA, 16384, 0, NetImgui::eTexFormat::kTexFmtRGBA8, 1));
+	CHECK(ServerWaitUntil([&](){ return GetServerClient().mTextureTable.count(kTexMaxID) == 1; }));
+	CHECK(GetServerClient().mTextureTable.count(kTexWideID) == 0);
+	CHECK(GetServerClient().mTextureTable.count(kTexTallID) == 0);
 	ServerShutdown();
 }
 

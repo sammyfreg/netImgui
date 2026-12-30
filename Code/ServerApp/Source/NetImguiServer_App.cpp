@@ -225,6 +225,15 @@ void UpdateServerTextures()
 		{
 			ServerTexture& ServerTex = *gServerTextures[i];
 
+			// Forget the regions already processed by the backend. Dear ImGui only does it for its own
+			// font atlas, not for user textures (same reset values as 'ImFontAtlas')
+			if( ServerTex.mTexData.Status == ImTextureStatus_OK && ServerTex.mTexData.Updates.Size > 0 )
+			{
+				ServerTex.mTexData.Updates.resize(0);
+				ServerTex.mTexData.UpdateRect.x = ServerTex.mTexData.UpdateRect.y = static_cast<unsigned short>(~0);
+				ServerTex.mTexData.UpdateRect.w = ServerTex.mTexData.UpdateRect.h = 0;
+			}
+
 			// Release un-needed pixel data once it has been processed by backend
 			if( ServerTex.mIsUpdatable == false &&
 				ServerTex.mTexData.Pixels != nullptr &&
@@ -313,6 +322,13 @@ bool CreateTexture_Default(ServerTexture& serverTexture, const NetImgui::Interna
 ServerTexture* CreateTexture(const NetImgui::Internal::CmdTexture& cmdTexture, uint32_t textureDataSize)
 //=================================================================================================
 {
+	// Backends can't create a texture past this size (DirectX11 limit), and Dear ImGui backends
+	// ignore the failure then crash when releasing it
+	constexpr uint32_t kTextureDimensionMax = 16384;
+	if( cmdTexture.mWidth > kTextureDimensionMax || cmdTexture.mHeight > kTextureDimensionMax ){
+		return nullptr;
+	}
+
 	ServerTexture* serverTex(new ServerTexture);
 	if( serverTex )
 	{
