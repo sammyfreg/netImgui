@@ -458,6 +458,23 @@ void Test_Texture()
 	CHECK(ServerWaitUntil([&](){ return findTexture() == nullptr; }));
 	REQUIRE(client.SendFrame(kColorB));
 	CHECK(ServerWaitUntil([&](){ return App::gServerTextures.Size == textureCount; }));
+
+	// Alpha8 textures are converted to white RGBA32 pixels, on creation and partial update
+	constexpr uint32_t kAlphaA	= 0x40;
+	constexpr uint32_t kAlphaB	= 0x80;
+	constexpr uint32_t kWhiteA	= (~IM_COL32_A_MASK) | (kAlphaA << IM_COL32_A_SHIFT);
+	constexpr uint32_t kWhiteB	= (~IM_COL32_A_MASK) | (kAlphaB << IM_COL32_A_SHIFT);
+	REQUIRE(client.SendTexture(kTexID, Internal::CmdTexture::eType::Create, kAlphaA, 8, 0, NetImgui::eTexFormat::kTexFmtA8));
+	CHECK(ServerWaitUntil([&](){ return findTexture() && findTexture()->mTexData.Status == ImTextureStatus_OK; }));
+	CHECK(getPixel(0, 0) == kWhiteA && getPixel(7, 7) == kWhiteA);
+	REQUIRE(client.SendTexture(kTexID, Internal::CmdTexture::eType::Update, kAlphaB, 2, 3, NetImgui::eTexFormat::kTexFmtA8));
+	CHECK(ServerWaitUntil([&](){ return getPixel(3, 3) == kWhiteB; }));
+	for(int y(0); y<8; ++y){
+		for(int x(0); x<8; ++x){
+			const bool isUpdated = x >= 3 && x < 5 && y >= 3 && y < 5;
+			CHECK(getPixel(x, y) == (isUpdated ? kWhiteB : kWhiteA));
+		}
+	}
 	ServerShutdown();
 }
 

@@ -5,11 +5,11 @@
 //=================================================================================================
 //! @author		: Sammy Fatnassi
 //! @date		: 2026/12/29
-//! @version	: v1.13.13
+//! @version	: v1.13.14
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.13"	// Send files to the Server, client approval and safer clipboard sharing
-#define NETIMGUI_VERSION_NUM	11313
+#define NETIMGUI_VERSION		"1.13.14"	// Fixed Alpha8 texture updates on the Server
+#define NETIMGUI_VERSION_NUM	11314
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include

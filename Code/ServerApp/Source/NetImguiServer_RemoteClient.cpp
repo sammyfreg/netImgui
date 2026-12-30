@@ -175,7 +175,7 @@ void Client::ProcessPendingTextureCmds()
 			}
 		}
 		// Update a Texture
-		else if(isUpdate && serverTex && serverTex->mTexData.Pixels != nullptr && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_WantDestroy && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_Destroyed)
+		else if(isUpdate && serverTex && serverTex->mTexData.Pixels != nullptr && serverTex->mTexData.Format == ImTextureFormat_RGBA32 && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_WantDestroy && serverTex->mTexData.Status != ImTextureStatus::ImTextureStatus_Destroyed)
 		{
 			auto TexFormat = static_cast<NetImgui::eTexFormat>(pTextureCmd->mFormat);
 			if( serverTex->mTexData.Width < (int)(pTextureCmd->mWidth + pTextureCmd->mOffsetX) ||
@@ -188,14 +188,12 @@ void Client::ProcessPendingTextureCmds()
 			else
 			{
 				size_t SrcLineBytes		= NetImgui::GetTexture_BytePerLine(TexFormat, static_cast<uint32_t>(pTextureCmd->mWidth));
-				size_t DstLineBytes		= NetImgui::GetTexture_BytePerLine(TexFormat, static_cast<uint32_t>(serverTex->mTexData.Width));
-				size_t OffsetBytes		= (pTextureCmd->mOffsetY*DstLineBytes) + NetImgui::GetTexture_BytePerLine(TexFormat, pTextureCmd->mOffsetX);
 				const uint8_t* pDataSrc = pTextureCmd->mpTextureData.Get();
-				uint8_t* pDataDst		= reinterpret_cast<uint8_t*>(serverTex->mTexData.GetPixels());
-				for(uint64_t y(0); y < pTextureCmd->mHeight; ++y)
+				for(int y(0); y < static_cast<int>(pTextureCmd->mHeight); ++y)
 				{
-					memcpy(	&pDataDst[OffsetBytes+(y*DstLineBytes)],
-							&pDataSrc[y*SrcLineBytes], SrcLineBytes);
+					// Server textures are always RGBA32, while the received pixels can be in another format
+					void* pDataDst = serverTex->mTexData.GetPixelsAt(static_cast<int>(pTextureCmd->mOffsetX), static_cast<int>(pTextureCmd->mOffsetY) + y);
+					NetImguiServer::App::CopyTexturePixels_RGBA32(static_cast<uint32_t*>(pDataDst), &pDataSrc[y*SrcLineBytes], TexFormat, pTextureCmd->mWidth);
 				}
 
 				// No need to queue if status is _WantCreate

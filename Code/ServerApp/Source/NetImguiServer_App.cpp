@@ -265,30 +265,41 @@ void UpdateServerTextures()
 }
 
 //=================================================================================================
+// Copy pixels received from a client into a RGBA32 server texture, converting them when needed
+void CopyTexturePixels_RGBA32(uint32_t* pDest, const uint8_t* pSrc, NetImgui::eTexFormat srcFormat, size_t pixelCount)
+//=================================================================================================
+{
+	if( srcFormat == NetImgui::eTexFormat::kTexFmtRGBA8 )
+	{
+		memcpy(pDest, pSrc, pixelCount*sizeof(uint32_t));
+	}
+	else if( srcFormat == NetImgui::eTexFormat::kTexFmtA8 )
+	{
+		for(size_t i(0); i<pixelCount; ++i){
+			pDest[i] = (~IM_COL32_A_MASK) | (uint32_t(pSrc[i])<<IM_COL32_A_SHIFT);
+		}
+	}
+	else
+	{
+		IM_ASSERT_USER_ERROR(0, "Unsupported format");
+	}
+}
+
+//=================================================================================================
 // Default texture creation behavior, relying on Dear ImGui backend to do
 // the heavy lifting of texture creation and management
 bool CreateTexture_Default(ServerTexture& serverTexture, const NetImgui::Internal::CmdTexture& cmdTexture, uint32_t customDataSize)
 //=================================================================================================
 {
+	IM_UNUSED(customDataSize); // Data size of non custom formats was already validated against the dimensions
 	if( !serverTexture.mIsCustom && cmdTexture.mpTextureData.Get() != nullptr )
 	{
 		serverTexture.mIsUpdatable = cmdTexture.mUpdatable;
 		serverTexture.mTexData.Create(ImTextureFormat::ImTextureFormat_RGBA32, cmdTexture.mWidth, cmdTexture.mHeight);
-		if( cmdTexture.mFormat == ImTextureFormat::ImTextureFormat_RGBA32 )
-		{
-			memcpy(serverTexture.mTexData.Pixels, cmdTexture.mpTextureData.Get(), customDataSize);
-		}
-		else if ( cmdTexture.mFormat == ImTextureFormat::ImTextureFormat_Alpha8) {
-			const uint8_t* pSrcCur	= cmdTexture.mpTextureData.Get();
-			uint32_t* pDestCur		= reinterpret_cast<uint32_t*>(serverTexture.mTexData.GetPixels());
-			uint32_t* pDestEnd		= &pDestCur[cmdTexture.mHeight*cmdTexture.mWidth];
-			while (pDestCur < pDestEnd) {
-				*pDestCur++ = (~IM_COL32_A_MASK) | (uint32_t(*pSrcCur++)<<IM_COL32_A_SHIFT);
-			}
-		}
-		else {
-			IM_ASSERT_USER_ERROR(0, "Unsupported format");
-		}
+		CopyTexturePixels_RGBA32(	reinterpret_cast<uint32_t*>(serverTexture.mTexData.GetPixels()),
+									cmdTexture.mpTextureData.Get(),
+									static_cast<NetImgui::eTexFormat>(cmdTexture.mFormat),
+									static_cast<size_t>(cmdTexture.mWidth)*cmdTexture.mHeight);
 
 		serverTexture.mTexData.Status		= ImTextureStatus_WantCreate;
 		serverTexture.mTexData.UseColors	= cmdTexture.mFormat == ImTextureFormat::ImTextureFormat_RGBA32;

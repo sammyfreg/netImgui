@@ -116,24 +116,32 @@ public:
 	//---------------------------------------------------------------------------------------------
 	// Send a RGBA texture (or part of it) filled with 1 color
 	//---------------------------------------------------------------------------------------------
-	bool SendTexture(uint64_t textureID, Internal::CmdTexture::eType type, uint32_t color, uint16_t size, uint16_t offset = 0)
+	// With the Alpha8 format, 'color' is the alpha value of every pixels
+	bool SendTexture(uint64_t textureID, Internal::CmdTexture::eType type, uint32_t color, uint16_t size, uint16_t offset = 0, NetImgui::eTexFormat format = NetImgui::eTexFormat::kTexFmtRGBA8)
 	{
-		const uint32_t dataSize				= static_cast<uint32_t>(size) * size * sizeof(uint32_t);
+		const bool isAlpha8					= format == NetImgui::eTexFormat::kTexFmtA8;
+		const uint32_t pixelCount			= static_cast<uint32_t>(size) * size;
+		const uint32_t dataSize				= pixelCount * (isAlpha8 ? sizeof(uint8_t) : sizeof(uint32_t));
 		Internal::CmdTexture* pCmdTexture	= Internal::netImguiSizedNew<Internal::CmdTexture>(sizeof(Internal::CmdTexture) + dataSize);
-		uint32_t* pPixels					= reinterpret_cast<uint32_t*>(&pCmdTexture[1]);
-		for(uint32_t i(0); i<dataSize/sizeof(uint32_t); ++i){
-			pPixels[i] = color;
+		uint8_t* pPixels					= reinterpret_cast<uint8_t*>(&pCmdTexture[1]);
+		for(uint32_t i(0); i<pixelCount; ++i){
+			if( isAlpha8 ){
+				pPixels[i] = static_cast<uint8_t>(color);
+			}
+			else{
+				reinterpret_cast<uint32_t*>(pPixels)[i] = color;
+			}
 		}
 		pCmdTexture->mSize				= static_cast<uint32_t>(sizeof(Internal::CmdTexture)) + dataSize;
 		pCmdTexture->mTextureClientID	= textureID;
 		pCmdTexture->mStatus			= type;
-		pCmdTexture->mFormat			= type == Internal::CmdTexture::eType::Destroy ? static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmt_Invalid) : static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmtRGBA8);
+		pCmdTexture->mFormat			= type == Internal::CmdTexture::eType::Destroy ? static_cast<uint8_t>(NetImgui::eTexFormat::kTexFmt_Invalid) : static_cast<uint8_t>(format);
 		pCmdTexture->mUpdatable			= true;
 		pCmdTexture->mWidth				= size;
 		pCmdTexture->mHeight			= size;
 		pCmdTexture->mOffsetX			= offset;
 		pCmdTexture->mOffsetY			= offset;
-		pCmdTexture->mpTextureData.SetPtr(reinterpret_cast<uint8_t*>(pPixels));
+		pCmdTexture->mpTextureData.SetPtr(pPixels);
 		pCmdTexture->mpTextureData.ToOffset();
 		const bool bSuccess				= Send(*pCmdTexture);
 		Internal::netImguiDelete(pCmdTexture);

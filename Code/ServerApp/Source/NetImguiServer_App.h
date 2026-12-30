@@ -121,6 +121,7 @@ namespace NetImguiServer { namespace App
 	// Handling of texture data
 	//=============================================================================================
 	ServerTexture*	CreateTexture(const NetImgui::Internal::CmdTexture& cmdTexture, uint32_t customDataSize);
+	void			CopyTexturePixels_RGBA32(uint32_t* pDest, const uint8_t* pSrc, NetImgui::eTexFormat srcFormat, size_t pixelCount);
 
 	// Library users can implement their own texture format (on client/server). Useful for vidoe streaming, new format, etc.
 	bool			CreateTexture_Custom(ServerTexture& serverTexture, const NetImgui::Internal::CmdTexture& cmdTexture, uint32_t customDataSize);
