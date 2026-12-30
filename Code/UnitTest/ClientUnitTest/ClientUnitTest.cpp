@@ -1122,6 +1122,32 @@ void Test_DisconnectSilentServer()
 	ClientShutdown();
 }
 
+// The communication thread only sleeps when there is no activity, a server not reading must not count as one
+void Test_SendServerNotReading()
+{
+	FakeServer server;
+	ClientStartup();
+	REQUIRE(server.Listen());
+
+	// Sending without a communication thread, to check what each of its steps reports
+	Internal::Client::ClientInfo client;
+	client.mpSocketComs		= Network::Connect("127.0.0.1", server.mPort);
+	REQUIRE(client.mpSocketComs.load());
+	REQUIRE(server.Accept());
+
+	const std::string text(32*1024*1024, 'x'); // More than the network can buffer
+	Internal::CmdClipboard* pClipboard = Internal::CmdClipboard::Create(text.c_str());
+	client.mPendingClipboardOut.Assign(pClipboard);
+	CHECK(Internal::Client::Communications_Outgoing(client));	// Command queued
+	CHECK(WaitUntil([&](){ return !Internal::Client::Communications_Outgoing(client); }));
+	CHECK(client.mPendingSend.IsPending());
+
+	// Everything is sent once the server reads again
+	CHECK(WaitUntil([&](){ Internal::Client::Communications_Outgoing(client); server.Update(); return server.mClipboard == text; }));
+	Network::Disconnect(client.mpSocketComs.exchange(nullptr));
+	ClientShutdown();
+}
+
 //=================================================================================================
 // LIST OF TESTS
 //=================================================================================================
@@ -1160,6 +1186,7 @@ const Test kTests[] =
 	{"ConnectionChangeInFrameHooks",Test_ConnectionChangeInFrameHooks,	"Connection can be changed while drawing, using Dear ImGui NewFrame/Render", kExit_Success},
 	{"ConnectThenShutdown",			Test_ConnectThenShutdown,			"Shutdown waits for a communication thread that is still starting", kExit_Success},
 	{"DisconnectSilentServer",		Test_DisconnectSilentServer,		"Disconnecting never waits on a server that does not answer", kExit_Success},
+	{"SendServerNotReading",		Test_SendServerNotReading,			"A server that is not reading leaves the communication thread idle", kExit_Success},
 };
 
 } // namespace NetImguiTest

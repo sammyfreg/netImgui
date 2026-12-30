@@ -335,8 +335,10 @@ bool Communications_Outgoing(ClientInfo& client)
 	bool bComActivity = false; // Report activity to the main loop
 	if( client.mPendingSend.IsPending() )
 	{
+		// Nothing can be sent while the Server isn't reading, which isn't an activity
+		const size_t sizeSent	= client.mPendingSend.SizeCurrent;
 		Network::DataSend(client.mpSocketComs, client.mPendingSend);
-		bComActivity = true;
+		bComActivity			= client.mPendingSend.IsDone() || client.mPendingSend.SizeCurrent != sizeSent;
 
 		// Free allocated memory for command
 		if( client.mPendingSend.IsDone() )
@@ -359,6 +361,7 @@ bool Communications_Outgoing(ClientInfo& client)
 		CmdHeader::eCommands::SendFile, CmdHeader::eCommands::DrawFrame};
 	constexpr uint32_t kCommandCounts = IM_ARRAYSIZE(kCommandsOrder);
 
+	const bool bWasIdle	= client.mPendingSend.IsIdle();
 	uint32_t Index(0);
 	while( client.mPendingSend.IsIdle() && Index<kCommandCounts )
 	{
@@ -379,7 +382,7 @@ bool Communications_Outgoing(ClientInfo& client)
 	}
 
 	// A command was just queued for sending, so there is more work to do right away
-	return bComActivity || client.mPendingSend.IsPending();
+	return bComActivity || (bWasIdle && client.mPendingSend.IsPending());
 }
 
 //=================================================================================================

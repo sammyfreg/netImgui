@@ -5,11 +5,11 @@
 //=================================================================================================
 //! @author		: Sammy Fatnassi
 //! @date		: 2026/12/29
-//! @version	: v1.13.15
+//! @version	: v1.13.16
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.15"	// Fixed Server crash on oversized textures
-#define NETIMGUI_VERSION_NUM	11315
+#define NETIMGUI_VERSION		"1.13.16"	// Fixed Client CPU use when the Server isn't reading
+#define NETIMGUI_VERSION_NUM	11316
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include
