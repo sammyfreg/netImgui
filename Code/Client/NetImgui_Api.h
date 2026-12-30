@@ -5,11 +5,11 @@
 //=================================================================================================
 //! @author		: Sammy Fatnassi
 //! @date		: 2026/12/30
-//! @version	: v1.13.18
+//! @version	: v1.14.0
 //! @Details	: For integration info : https://github.com/sammyfreg/netImgui/wiki
 //=================================================================================================
-#define NETIMGUI_VERSION		"1.13.18"	// Fixed reconnection, shutdown, lost input and settings issues
-#define NETIMGUI_VERSION_NUM	11318
+#define NETIMGUI_VERSION		"1.14.0"	// Release of v 1.14
+#define NETIMGUI_VERSION_NUM	11400
 
 //-------------------------------------------------------------------------------------------------
 // Deactivate a few warnings to allow Imgui header include
